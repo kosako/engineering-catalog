@@ -1,0 +1,25 @@
+# 外部の action の pin (full SHA) を Dependabot が更新する。minor と patch は 1 つの PR にまとめ、
+# major は別の PR にする。security updates (repo の設定でオン) もまとめる。
+#
+# cooldown: release から 7 日たってから提案する (Dependabot の既定は 3 日)。乗っ取られた release が
+# CI で動く前に、見つかる時間を取るため。security updates は待たない。
+#
+# composite action を repo の中に足したら、その directory も Dependabot に見せる
+# (directory を directories の一覧に替える)。
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"

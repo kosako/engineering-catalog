@@ -1,0 +1,36 @@
+# Agent 向けの決まり
+
+## 言語
+
+- 対話と docs は日本語を既定にする。
+
+## この repo について
+
+- engineering-catalog は、技術の選定、品質の基準、共有の CI の部品と template を、複数の個人 product で
+  再利用するための repo。目的と持つもの・持たないものは [README.md](README.md) にある。
+- docs では engineering-catalog か Engineering Catalog と書き、「catalog」とだけ略さない。agent-tools の
+  catalog (asset の登録の一覧) と混同するため。
+
+## public safety
+
+- この repo は public。tracked な file はすべて公開してよいものとして扱う。
+- private な product の名前、評価の結果、product ごとのアーキテクチャの概要は repo に入れない。repo の外に置く。
+- 計画、進捗の記録、private な参照先は repo の外で管理する。手元の参照先は `.agent-context.local.md` に置く。
+- `.agent-context.local.md` は git で追跡しない、user が持つ file。agent は書き換えず、中の private な参照先を
+  tracked な file に写さない。
+- secret、local の path、machine に固有のデータを足さない。
+
+## 開発
+
+- 変更は Issue ごとに小さく保ち、関係の無い整理を混ぜない。
+- 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。
+  `scripts/self_check.py` が CI で確かめる。
+- `.github/repo-baseline.json` の `required_checks` は、default branch が必須にする check の名前の一覧。CI の job の
+  名前を変える・消すときは、同じ変更で一覧も直す。
+
+## 確かめ方
+
+```sh
+python3 -I -B -m unittest discover -s scripts/tests -v
+python3 -I -B scripts/self_check.py
+```

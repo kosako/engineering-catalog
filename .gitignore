@@ -1,0 +1,13 @@
+# OS
+.DS_Store
+
+# Python
+__pycache__/
+
+# local tool settings
+.claude/settings.local.json
+# 各 repo の root に置く、user が持つ参照先の note (agent は書かない)。
+.agent-context.local.md
+# 作業単位の packet と、session ごとの自己申告 (agent が書く local の状態)。
+.agent-packets/
+.agent-session-progress/
