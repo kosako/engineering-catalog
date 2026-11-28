@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # 外部の action は full SHA で pin し、版を comment に書く (self-check が確かめる)。
+      # 外部の action は full SHA で pin し、版を comment に書く。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # 後の step は repo の script を走らせるので、token を .git/config に残さない。

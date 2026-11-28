@@ -24,7 +24,7 @@
 
 - 変更は Issue ごとに小さく保ち、関係の無い整理を混ぜない。
 - 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。
-  `scripts/self_check.py` が CI で確かめる。
+  今は CI では確かめていないので、review で見る。
 - `.github/repo-baseline.json` の `required_checks` は、default branch が必須にする check の名前の一覧。CI の job の
   名前を変える・消すときは、同じ変更で一覧も直す。
 
