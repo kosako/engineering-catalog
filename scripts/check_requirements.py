@@ -6,11 +6,9 @@ usage: check_requirements.py   (引数はとらない。repo の git が追跡�
 点検 (checks/ci-evidence) は、条件の番号を engineering-catalog の tag ごとに読む。読み方は、この file の parse_conditions に
 1 つにまとめ、点検も同じものを使う。
 
-守る性質: parse_conditions が返す番号は、画面に見える「満たす条件」の節の番号付きの list の番号と同じ。そう言い切れない
-書き方は、読まずに止める。
-
 文書は CommonMark の parser (markdown-it-py) で token の並びにして読む。HTML もこの並びから作るので、画面と同じ組み立てを
-読むことになる。CommonMark の決まり (code block、HTML、字下げ) を自前でまねない。まねると、端の書き方で画面とずれる。
+読むことになる。CommonMark の決まり (code block、HTML、字下げ) を自前でまねない。そのうえで、「満たす条件」の節に
+置いてよい token の種類を決め (allow-list)、それ以外は止める。守る性質は parse_conditions の説明にある。
 
 markdown-it-py が要る。CI では次のように動かす。
 uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B scripts/check_requirements.py
@@ -33,8 +31,26 @@ REQUIREMENTS_DIR = PurePosixPath("docs/requirements")
 CONDITIONS_TITLE = "満たす条件"
 # 書いた番号は、頭に 0 を付けない半角の数字 (CommonMark は 9 桁まで)。
 _NUMBER = re.compile(r"[1-9][0-9]{0,8}")
-# 番号の形で始まる行 (全角も含む)。条件の項目になっていない所にあれば、書き間違いとして止める。
+# 番号の形で始まる文 (全角も含む)。書き間違いを拾う補助で、守る性質の保証には含めない。
 _NUMBER_LIKE = re.compile(r"[0-9０-９]+[.．)）]")
+
+# 節の中に置いてよい token の種類 (種類, 深さ)。点検が読む v0.1.0、v0.2.0、今の要求の文書で使っている種類だけを許す。
+# 番号付きの list 1 つ、その項目、項目の中の段落、list の後ろの段落。ほかの種類 (HTML、引用、入れ子の list、code block、
+# 小見出し、箇条書き) は止める。足すときは、画面に番号付きの list を作りうるかを見てから足す。
+_BLOCK_ALLOWED = {
+    ("ordered_list_open", 0),
+    ("ordered_list_close", 0),
+    ("list_item_open", 1),
+    ("list_item_close", 1),
+    ("paragraph_open", 2),
+    ("paragraph_close", 2),
+    ("inline", 3),
+    ("paragraph_open", 0),
+    ("paragraph_close", 0),
+    ("inline", 1),
+}
+# 段落の中に置いてよい token の種類。ふつうの文字、行の中の code、改行だけ (HTML は止める)。
+_INLINE_ALLOWED = {"text", "code_inline", "softbreak"}
 
 _PARSER = MarkdownIt("commonmark")
 
@@ -44,13 +60,37 @@ def _is_title(tokens: list[Token], index: int, tags: tuple[str, ...]) -> bool:
     return token.type == "heading_open" and token.tag in tags and token.level == 0
 
 
-def parse_conditions(text: str) -> tuple[list[tuple[int, str]], str | None]:
-    """「満たす条件」の節の条件を (番号, 項目の最初の行) の順に読み、形が決まりに合わなければ理由も返す。
+def _visible_lines(inline: Token) -> list[str]:
+    """段落の、画面に出る文を行ごとに返す (escape や文字参照は decode 済み)。行の中の code は ` で囲んだまま残す。"""
+    lines = [""]
+    for child in inline.children or []:
+        if child.type == "softbreak":
+            lines.append("")
+        elif child.type == "text":
+            lines[-1] += child.content
+        elif child.type == "code_inline":
+            lines[-1] += child.markup + child.content + child.markup
+    return lines
 
-    - 節は、h2 の見出し「満たす条件」から、次の h1 か h2 の見出しまで。見出しは 1 つだけ。
-    - 節は、見出しのすぐ後ろの番号付きの list から始める。番号付きの list は、節の中に 1 つだけ。
-    - 番号は 1 から欠けずに並び、頭に 0 を付けず、後ろは点 (`1.`)。
-    - 番号の形で始まる行を、項目の続きや段落に置かない (条件の項目になっていない番号は、書き間違いとして止める)。
+
+def _lint(lines: list[str]) -> str | None:
+    for line in lines:
+        if _NUMBER_LIKE.match(line.strip()):
+            return f"条件の項目になっていない、番号の形の文がある: {line.strip()!r} (条件は行の頭から `1. ` で書く)"
+    return None
+
+
+def parse_conditions(text: str) -> tuple[list[tuple[int, str]], str | None]:
+    """「満たす条件」の節の条件を (番号, 条件の文の最初の行) の順に読み、形が決まりに合わなければ理由も返す。
+
+    守る性質 (これを満たさない書き方は、すべて止める):
+
+    - 節 (h2「満たす条件」から、次の h1 か h2 まで) の構文木には、決めた種類の token だけがある。見出しは 1 つだけ。
+    - 番号付きの list は、深さを問わず 1 つだけで、節の最初に置く。
+    - 返す番号は、その list の項目の番号。番号は 1 から欠けずに並び、頭に 0 を付けず、後ろは点 (`1.`)。項目には文がある。
+
+    この 3 つから、画面の節には番号付きの list が 1 つだけ出て、その番号は返す番号と同じになる。番号の形で始まる文を
+    止めるのは、書き間違いを拾う補助で、上の性質の保証には含めない。
     """
     tokens = _PARSER.parse(text)
     titles = [
@@ -67,32 +107,42 @@ def parse_conditions(text: str) -> tuple[list[tuple[int, str]], str | None]:
     section = tokens[start:end]
     if not section or section[0].type != "ordered_list_open":
         return [], "見出しのすぐ後ろが、番号付きの list でない"
-    lists = sum(1 for token in section if token.type == "ordered_list_open" and token.level == 0)
+    for token in section:
+        if (token.type, token.level) not in _BLOCK_ALLOWED:
+            return [], f"節に置けない書き方がある: {token.type} (置けるのは、番号付きの list 1 つと、その後ろの段落だけ)"
+        for child in token.children or []:
+            if child.type not in _INLINE_ALLOWED:
+                return [], f"節に置けない書き方がある: {child.type} (段落の中は、ふつうの文と行の中の code だけ)"
+    lists = sum(1 for token in section if token.type == "ordered_list_open")
     if lists != 1:
         return [], f"節に番号付きの list が {lists} つある (条件は 1 つの list に書く)"
 
     items: list[tuple[int, str]] = []
-    first_inline_of_item = False
+    paragraphs_in_item = 0
     for token in section:
-        if token.type == "list_item_open" and token.level == 1:
+        if token.type == "list_item_open":
             if token.markup != ".":
                 return [], f"番号の後ろが点でない: {token.info}{token.markup} (`1.` の形に書く)"
             if not _NUMBER.fullmatch(token.info):
                 return [], f"番号の形が違う: {token.info!r} (頭に 0 を付けない半角の数字で書く)"
             items.append((int(token.info), ""))
-            first_inline_of_item = True
-            continue
-        if token.type != "inline":
-            continue
-        lines = token.content.split("\n")
-        if first_inline_of_item:
-            # 項目の最初の行は条件の文。続きの行だけを見る。
-            items[-1] = (items[-1][0], lines[0].strip())
-            lines = lines[1:]
-            first_inline_of_item = False
-        for line in lines:
-            if _NUMBER_LIKE.match(line.strip()):
-                return [], f"条件の項目になっていない、番号の形の行がある: {line.strip()!r} (条件は行の頭から `1. ` で書く)"
+            paragraphs_in_item = 0
+        elif token.type == "list_item_close":
+            if not items[-1][1]:
+                return [], f"条件 {items[-1][0]} に文が無い (空の項目)"
+        elif token.type == "inline" and token.level == 3:
+            lines = _visible_lines(token)
+            if paragraphs_in_item == 0:
+                items[-1] = (items[-1][0], lines[0].strip())
+                lines = lines[1:]
+            paragraphs_in_item += 1
+            error = _lint(lines)
+            if error:
+                return [], error
+        elif token.type == "inline":
+            error = _lint(_visible_lines(token))
+            if error:
+                return [], error
 
     numbers = [number for number, _ in items]
     if numbers != list(range(1, len(numbers) + 1)):

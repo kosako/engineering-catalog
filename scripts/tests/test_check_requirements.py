@@ -2,8 +2,8 @@
 
 uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s scripts/tests -v
 
-守る性質: parse_conditions が返す番号は、画面に見える「満たす条件」の節の番号付きの list の番号と同じ。そう言い切れない
-書き方は止める。test は、書き方ごとに「画面に見える番号」か「止まる」を書く。
+守る性質: 節の構文木には決めた種類の token だけがあり、番号付きの list は深さを問わず 1 つだけで、返す番号はその list の
+項目の番号。test は、書き方ごとに「返す番号」か「止まる」を書く。
 """
 
 from __future__ import annotations
@@ -83,22 +83,53 @@ class ParseConditionsTest(unittest.TestCase):
         # 1 字だけ字下げした番号も、画面では同じ list の 2 つ目の項目に見える。
         self.assert_numbers(_section("1. 条件\n 2. 条件\n"), [1, 2])
 
-    def test_code_block_after_list_is_not_counted(self) -> None:
-        self.assert_numbers(_section("1. 条件\n\n```\n2. 例\n```\n"), [1])
+    def test_inline_code_at_line_start_is_allowed(self) -> None:
+        self.assert_numbers(_section("1. 条件\n\n`2. code` は例。\n"), [1])
 
-    def test_html_comment_is_not_counted(self) -> None:
-        self.assert_numbers(_section("1. 条件\n\n<!--\n2. 隠れた行\n-->\n"), [1])
+    # 節に置けない書き方 (token の種類で止める)
+    def test_code_block_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n```\n2. 例\n```\n"), "置けない書き方がある: fence")
 
-    def test_details_block_is_not_counted(self) -> None:
-        self.assert_numbers(_section("1. 条件\n\n<details>\n2. 例\n</details>\n"), [1])
+    def test_indented_code_block_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n説明\n\n    2. 例\n"), "置けない書き方がある: code_block")
+
+    def test_html_comment_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n<!--\n2. 隠れた行\n-->\n"), "置けない書き方がある: html_block")
+
+    def test_details_block_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n<details>\n2. 例\n</details>\n"), "置けない書き方がある: html_block")
+
+    def test_html_ordered_list_block_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n<ol><li>別の条件</li></ol>\n"), "置けない書き方がある: html_block")
+
+    def test_html_ordered_list_inline_stops(self) -> None:
+        self.assert_stops(_section("1. 条件 <ol><li>別の条件</li></ol>\n"), "置けない書き方がある: html_inline")
+
+    def test_nested_ordered_list_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n   1. 入れ子\n"), "置けない書き方がある: ordered_list_open")
+
+    def test_ordered_list_in_blockquote_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n> 1. 引用の中の番号\n"), "置けない書き方がある: blockquote_open")
+
+    def test_bullet_list_after_conditions_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n- 補足\n"), "置けない書き方がある: bullet_list_open")
+
+    def test_sub_heading_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n### 小見出し\n"), "置けない書き方がある: heading_open")
+
+    def test_image_stops(self) -> None:
+        self.assert_stops(_section("1. 条件 ![図](x.png)\n"), "置けない書き方がある: image")
+
+    def test_empty_item_stops(self) -> None:
+        self.assert_stops(_section("1.\n\n説明の段落\n"), "文が無い")
 
     def test_heading_only_in_code_block_is_not_a_section(self) -> None:
         text = REQUIREMENT + "\n```\n## 満たす条件\n\n1. 例\n```\n"
         self.assert_numbers(text, [1, 2, 3])
 
     def test_heading_in_code_block_does_not_end_section(self) -> None:
-        # code block の中の `# x` は見出しではない。後ろの list も同じ節の中として見る。
-        self.assert_stops(_section("1. 条件\n\n```\n# x\n```\n\n2. 条件\n"), "番号付きの list が 2 つある")
+        # code block の中の `# x` は見出しではない。節は続き、code block は置けない書き方として止める。
+        self.assert_stops(_section("1. 条件\n\n```\n# x\n```\n\n2. 条件\n"), "置けない書き方がある: fence")
 
     def test_any_real_heading_ends_section(self) -> None:
         self.assert_numbers("## 満たす条件\n\n1. 条件\n\n# 別\n\n5. 数えない\n", [1])
@@ -159,17 +190,24 @@ class ParseConditionsTest(unittest.TestCase):
 
     # 項目になっていない番号の形の行 (書き間違い)
     def test_full_width_number_stops(self) -> None:
-        self.assert_stops(_section("1. 条件\n２. 条件\n"), "項目になっていない、番号の形の行")
+        self.assert_stops(_section("1. 条件\n２. 条件\n"), "項目になっていない、番号の形の文")
 
     def test_number_without_space_stops(self) -> None:
-        self.assert_stops(_section("1. 条件\n2.条件\n"), "項目になっていない、番号の形の行")
+        self.assert_stops(_section("1. 条件\n2.条件\n"), "項目になっていない、番号の形の文")
 
     def test_paren_number_after_dot_item_stops(self) -> None:
         # 区切りの記号が違うと、画面でも別の list になる。
         self.assert_stops(_section("1. 条件\n2) 条件\n"), "番号付きの list が 2 つある")
 
     def test_number_like_paragraph_after_list_stops(self) -> None:
-        self.assert_stops(_section("1. 条件\n\n２. 全角の番号の段落\n"), "項目になっていない、番号の形の行")
+        self.assert_stops(_section("1. 条件\n\n２. 全角の番号の段落\n"), "項目になっていない、番号の形の文")
+
+    def test_escaped_number_paragraph_stops(self) -> None:
+        # 画面には `2. 別の条件` と出る (escape は decode して見る)。
+        self.assert_stops(_section("1. 条件\n\n2\\. 別の条件\n"), "項目になっていない、番号の形の文")
+
+    def test_entity_number_paragraph_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n2&#46; 別の条件\n"), "項目になっていない、番号の形の文")
 
 
 class RunTest(unittest.TestCase):
