@@ -13,7 +13,7 @@ usage: check_rendered_python_uv.py <template を当てた directory> <部品の 
   key が 1 つ増えても、値が 1 つ変わっても止まる。template を変えるときは、期待値も同じ PR で直す。product が後から
   足す変更は、この確かめの対象ではない。
 文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。例外は、部品の pin の行の
-すぐ上と下にある印の comment の行で、YAML では読めないので、file の行として見る (check_pin_neighbors)。
+まわりで、印の comment の行と file の末尾 (空行や改行) は YAML では読めないので、file の行として見る (check_pin_neighbors)。
 
 PyYAML が要る。CI では `uv run --no-project --with pyyaml==6.0.2 -- python ...` で入れる。
 """
@@ -130,8 +130,18 @@ def _check_job(name: str, job: dict) -> list[str]:
     return errors
 
 
-def check_pin_neighbors(text: str) -> list[str]:
-    """部品の pin の行のすぐ上と下が、決めた印の行かを見る。"""
+def expected_after_pin(format_check: bool) -> list[str]:
+    """部品の pin の行の後ろから file の末尾までの、決めた行 (最後の空の要素は、末尾の改行 1 つを表す)。"""
+    inputs = [] if format_check else ["        with:", '          format-check: "false"']
+    return [PIN_BELOW, *inputs, ""]
+
+
+def check_pin_neighbors(text: str, format_check: bool) -> list[str]:
+    """部品の pin の行のすぐ上が印の行か、pin の行の後ろから file の末尾までが決めた行と同じかを見る。
+
+    pin の行の後ろには、印の行と、答えで書く入力の行だけがあり、file は改行 1 つで終わる。余分な空行や末尾の改行の
+    欠けも、ここで止まる。
+    """
     lines = text.split("\n")
     found = [i for i, line in enumerate(lines) if COMPONENT in line and not line.lstrip().startswith("#")]
     if len(found) != 1:
@@ -140,8 +150,13 @@ def check_pin_neighbors(text: str) -> list[str]:
     errors: list[str] = []
     if i == 0 or lines[i - 1] != PIN_ABOVE:
         errors.append("ci.yml: 部品の pin の行のすぐ上が、決めた印の行でない (版をまたいで変えない行)")
-    if i + 1 >= len(lines) or lines[i + 1] != PIN_BELOW:
-        errors.append("ci.yml: 部品の pin の行のすぐ下が、決めた印の行でない (版をまたいで変えない行)")
+    after = lines[i + 1 :]
+    expected = expected_after_pin(format_check)
+    if after != expected:
+        errors.append(
+            "ci.yml: 部品の pin の行から file の末尾までが、決めた行と違う"
+            f" (印の行、入力の行、末尾の改行 1 つ。今の行: {after!r}、決めた行: {expected!r})"
+        )
     return errors
 
 
@@ -336,7 +351,7 @@ def run(root: Path, head: str, format_check: bool) -> list[str]:
         errors.extend([error] if error else check(data))
     ci_path = root / ".github/workflows/ci.yml"
     try:
-        errors.extend(check_pin_neighbors(ci_path.read_text(encoding="utf-8")))
+        errors.extend(check_pin_neighbors(ci_path.read_text(encoding="utf-8"), format_check))
     except (OSError, UnicodeDecodeError):
         pass  # 読めないことは、上の YAML の読み込みが知らせる
     ruff_base = root / "ruff-base.toml"
