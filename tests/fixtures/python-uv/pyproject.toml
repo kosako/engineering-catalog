@@ -11,8 +11,9 @@ dev = ["pytest>=9", "ruff>=0.17"]
 [tool.uv]
 package = false
 
+# 共通の規則は、template python-uv が置く ruff-base.toml から読む (CI で、見本に template を当ててから動かす)。
 [tool.ruff]
-line-length = 100
+extend = "ruff-base.toml"
 # CI では engineering-catalog を catalog/ に checkout し、見本を workspace の root に置く。catalog/ は見ない。
 extend-exclude = ["catalog"]
 
