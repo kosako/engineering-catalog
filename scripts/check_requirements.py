@@ -73,6 +73,11 @@ def _visible_lines(inline: Token) -> list[str]:
     return lines
 
 
+def _has_content(inline: Token) -> bool:
+    """段落に、画面に出る中身 (空白でない文字) があるか。行の中の code は、区切りの backtick を除いた中身で見る。"""
+    return any(child.content.strip() for child in inline.children or [] if child.type in ("text", "code_inline"))
+
+
 def _lint(lines: list[str]) -> str | None:
     for line in lines:
         if _NUMBER_LIKE.match(line.strip()):
@@ -127,14 +132,16 @@ def parse_conditions(text: str) -> tuple[list[tuple[int, str]], str | None]:
                 return [], f"番号の形が違う: {token.info!r} (頭に 0 を付けない半角の数字で書く)"
             items.append((int(token.info), ""))
             paragraphs_in_item = 0
+            has_content = False
         elif token.type == "list_item_close":
-            if not items[-1][1]:
+            if not has_content:
                 return [], f"条件 {items[-1][0]} に文が無い (空の項目)"
         elif token.type == "inline" and token.level == 3:
             lines = _visible_lines(token)
             if paragraphs_in_item == 0:
                 items[-1] = (items[-1][0], lines[0].strip())
                 lines = lines[1:]
+                has_content = _has_content(token)
             paragraphs_in_item += 1
             error = _lint(lines)
             if error:

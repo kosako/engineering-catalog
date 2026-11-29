@@ -123,6 +123,13 @@ class ParseConditionsTest(unittest.TestCase):
     def test_empty_item_stops(self) -> None:
         self.assert_stops(_section("1.\n\n説明の段落\n"), "文が無い")
 
+    def test_item_with_only_blank_code_stops(self) -> None:
+        # 画面では空白だけの code の項目になる。区切りの backtick は文に数えない。
+        self.assert_stops(_section("1. ` `\n"), "文が無い")
+
+    def test_item_with_code_only_is_allowed(self) -> None:
+        self.assert_numbers(_section("1. `format-check`\n"), [1])
+
     def test_heading_only_in_code_block_is_not_a_section(self) -> None:
         text = REQUIREMENT + "\n```\n## 満たす条件\n\n1. 例\n```\n"
         self.assert_numbers(text, [1, 2, 3])
