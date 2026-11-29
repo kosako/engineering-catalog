@@ -136,119 +136,122 @@ REQUIREMENT = """# x.sample
 """
 
 
+def _section(body: str) -> str:
+    return "# x.sample\n\n## 満たす条件\n\n" + body + "\n## 確かめ方\n"
+
+
 class RequirementErrorTest(unittest.TestCase):
+    """守る性質: 返す番号は、画面に見える最上位の番号と同じ。そうと言い切れない書き方は止める。"""
+
+    def assert_numbers(self, text: str, numbers: list[int]) -> None:
+        self.assertIsNone(self_check.requirement_error(text), text)
+        self.assertEqual(self_check.condition_numbers(text), numbers, text)
+
+    def assert_stops(self, text: str, reason: str) -> None:
+        error = self_check.requirement_error(text)
+        self.assertIsNotNone(error, text)
+        self.assertIn(reason, error, text)
+        self.assertIsNone(self_check.condition_numbers(text), text)
+
+    # 読める書き方
     def test_valid_document_passes(self) -> None:
-        self.assertIsNone(self_check.requirement_error(REQUIREMENT))
-        self.assertEqual(self_check.condition_numbers(REQUIREMENT), [1, 2, 3])
+        self.assert_numbers(REQUIREMENT, [1, 2, 3])
 
-    def test_missing_section_fails(self) -> None:
-        text = REQUIREMENT.replace("## 満たす条件", "## 条件")
-        self.assertIn("節が無い", self_check.requirement_error(text))
-        self.assertIsNone(self_check.condition_numbers(text))
+    def test_removed_condition_keeps_its_line(self) -> None:
+        items, error = self_check.parse_conditions(REQUIREMENT)
+        self.assertIsNone(error)
+        self.assertEqual(items[2], (3, "(外した: v0.3.0) 3 つ目の条件。"))
 
-    def test_two_sections_fail(self) -> None:
-        text = REQUIREMENT + "\n## 満たす条件\n\n1. もう 1 つ。\n"
-        self.assertIn("節が 2 つある", self_check.requirement_error(text))
+    def test_paragraph_after_list_is_allowed(self) -> None:
+        self.assert_numbers(_section("1. 条件\n2. 条件\n\n説明の段落。\n続きの文。\n"), [1, 2])
 
-    def test_no_numbered_condition_fails(self) -> None:
-        text = "## 満たす条件\n\n- 番号の無い条件\n\n## 確かめ方\n"
-        self.assertIn("番号付きの条件が無い", self_check.requirement_error(text))
+    def test_blank_line_between_items(self) -> None:
+        self.assert_numbers(_section("1. 条件\n\n   続き\n\n2. 条件\n"), [1, 2])
 
-    def test_gap_fails(self) -> None:
-        text = REQUIREMENT.replace("3. (外した", "4. (外した")
-        self.assertIn("[1, 2, 4]", self_check.requirement_error(text))
+    def test_two_digit_numbers_need_wider_indent(self) -> None:
+        items = "".join(f"{n}. 条件\n" for n in range(1, 10)) + "10. 条件\n    続き\n"
+        self.assert_numbers(_section(items), list(range(1, 11)))
 
-    def test_duplicate_fails(self) -> None:
-        text = REQUIREMENT.replace("2. 2 つ目", "1. 2 つ目")
-        self.assertIn("[1, 1, 3]", self_check.requirement_error(text))
+    def test_any_heading_ends_section(self) -> None:
+        self.assert_numbers("## 満たす条件\n\n1. 条件\n\n# 別\n\n5. 数えない\n", [1])
 
-    def test_not_starting_at_one_fails(self) -> None:
-        text = "## 満たす条件\n\n2. 条件\n3. 条件\n"
-        self.assertIn("[2, 3]", self_check.requirement_error(text))
+    # 節そのものの形
+    def test_missing_section_stops(self) -> None:
+        self.assert_stops(REQUIREMENT.replace("## 満たす条件", "## 条件"), "節が無い")
 
-    def test_numbers_in_code_block_are_not_counted(self) -> None:
-        # code block の中の番号だけでは、条件があることにならない。
-        text = "## 満たす条件\n\n```text\n1. 例\n```\n\n## 確かめ方\n"
-        self.assertIn("番号付きの条件が無い", self_check.requirement_error(text))
-        self.assertEqual(self_check.condition_numbers(text), [])
+    def test_two_sections_stop_even_in_code_block(self) -> None:
+        self.assert_stops(REQUIREMENT + "\n```\n## 満たす条件\n```\n", "節が 2 つある")
 
-    def test_heading_in_code_block_is_not_counted(self) -> None:
-        text = REQUIREMENT + "\n~~~markdown\n## 満たす条件\n\n1. 例\n~~~\n"
-        self.assertIsNone(self_check.requirement_error(text))
-        self.assertEqual(self_check.condition_numbers(text), [1, 2, 3])
+    def test_section_must_start_with_condition(self) -> None:
+        self.assert_stops(_section("説明\n\n1. 条件\n"), "最初の行が、条件の行でない")
 
-    def test_heading_only_in_code_block_is_missing(self) -> None:
-        text = "```\n## 満たす条件\n\n1. 例\n```\n"
-        self.assertIn("節が無い", self_check.requirement_error(text))
+    def test_no_numbered_condition_stops(self) -> None:
+        self.assert_stops(_section(""), "番号付きの条件が無い")
 
-    def test_code_block_inside_section_is_skipped(self) -> None:
-        text = "## 満たす条件\n\n1. 条件\n\n```\n5. 例\n```\n\n2. 条件\n"
-        self.assertIsNone(self_check.requirement_error(text))
-        self.assertEqual(self_check.condition_numbers(text), [1, 2])
+    # 番号の並び
+    def test_gap_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n3. 条件\n"), "[1, 3]")
 
-    def test_longer_fence_is_not_closed_by_shorter_one(self) -> None:
-        # 4 文字の囲みは、中の 3 文字の行では閉じない。
-        text = "## 満たす条件\n\n1. 条件\n\n````markdown\n```\n2. 例\n```\n````\n"
-        self.assertEqual(self_check.condition_numbers(text), [1])
-        self.assertIsNone(self_check.requirement_error(text))
+    def test_duplicate_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n1. 条件\n"), "[1, 1]")
 
-    def test_fence_closes_with_longer_same_marker(self) -> None:
-        text = "## 満たす条件\n\n```\n5. 例\n`````\n1. 条件\n"
-        self.assertEqual(self_check.condition_numbers(text), [1])
+    def test_not_starting_at_one_stops(self) -> None:
+        self.assert_stops(_section("2. 条件\n3. 条件\n"), "[2, 3]")
 
-    def test_fence_is_not_closed_by_other_marker(self) -> None:
-        text = "## 満たす条件\n\n1. 条件\n~~~\n```\n2. 例\n~~~\n"
-        self.assertEqual(self_check.condition_numbers(text), [1])
+    # 番号の行の書き方
+    def test_full_width_number_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n２. 条件\n"), "番号の行の形が違う")
 
-    def test_fence_is_not_closed_by_line_with_text(self) -> None:
-        text = "## 満たす条件\n\n1. 条件\n```\n``` text\n2. 例\n```\n"
-        self.assertEqual(self_check.condition_numbers(text), [1])
+    def test_number_without_space_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n2.条件\n"), "番号の行の形が違う")
 
-    def test_backtick_in_info_string_does_not_open_fence(self) -> None:
-        # CommonMark では、info string に backtick がある行は囲みにならない。後ろの番号の欠けを見逃さない。
-        text = "## 満たす条件\n\n1. 条件\n```foo`bar\n3. 条件\n"
-        self.assertEqual(self_check.condition_numbers(text), [1, 3])
-        self.assertIn("[1, 3]", self_check.requirement_error(text))
+    def test_paren_delimiter_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n2) 条件\n"), "番号の行の形が違う")
 
-    def test_tilde_fence_may_have_backtick_in_info(self) -> None:
-        text = "## 満たす条件\n\n1. 条件\n~~~foo`bar\n5. 例\n~~~\n"
-        self.assertEqual(self_check.condition_numbers(text), [1])
+    def test_shallow_indented_number_stops(self) -> None:
+        # 1〜2 字の字下げの番号は、画面では最上位の条件に見える。
+        self.assert_stops(_section("1. 条件\n 2. 条件\n"), "字下げした番号の行")
 
-    def test_html_comment_is_skipped(self) -> None:
-        text = "## 満たす条件\n\n1. 条件\n<!--\n2. 隠れた行\n-->\n<!-- 3. 1 行の comment -->\n"
-        self.assertEqual(self_check.condition_numbers(text), [1])
-        self.assertIsNone(self_check.requirement_error(text))
+    def test_deep_indented_number_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n   2. 入れ子\n"), "字下げした番号の行")
 
-    def test_comment_opened_mid_line_is_skipped(self) -> None:
-        text = "## 満たす条件\n\n1. 条件 <!-- 注\n2. 隠れた行\n-->\n2. 条件\n"
-        self.assertEqual(self_check.condition_numbers(text), [1, 2])
-        self.assertIsNone(self_check.requirement_error(text))
+    # 続きの行
+    def test_shallow_continuation_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n  続き\n"), "続きの行の字下げが浅い")
 
-    def test_heading_in_html_comment_is_not_counted(self) -> None:
-        text = "<!--\n## 満たす条件\n-->\n\n## 満たす条件\n\n1. 条件\n"
-        self.assertIsNone(self_check.requirement_error(text))
+    def test_shallow_continuation_for_two_digits_stops(self) -> None:
+        items = "".join(f"{n}. 条件\n" for n in range(1, 11)) + "   続き\n"
+        self.assert_stops(_section(items), "続きの行の字下げが浅い")
 
-    def test_h1_ends_section(self) -> None:
-        text = "## 満たす条件\n\n1. 条件\n\n# 別の文書\n\n5. 数えない\n"
-        self.assertEqual(self_check.condition_numbers(text), [1])
+    def test_tab_indent_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\t続き\n"), "tab")
 
-    def test_full_width_number_fails(self) -> None:
-        text = "## 満たす条件\n\n１. 条件\n"
-        self.assertIn("番号の行の形が違う", self_check.requirement_error(text))
-        self.assertEqual(self_check.condition_numbers(text), [])
+    def test_lazy_continuation_ends_list(self) -> None:
+        # 字下げの無い続きの文の後ろの番号は、list の後ろの番号として止める。
+        self.assert_stops(_section("1. 条件\n続きの文\n2. 条件\n"), "list の後ろに、番号の形の行")
 
-    def test_number_without_space_fails(self) -> None:
-        text = "## 満たす条件\n\n1. 条件\n2.条件\n"
-        self.assertIn("番号の行の形が違う", self_check.requirement_error(text))
+    # code block と HTML (中を読まずに止める)
+    def test_fence_at_line_start_then_number_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n```\n2. 例\n```\n"), "list の後ろに、番号の形の行")
 
-    def test_full_width_dot_fails(self) -> None:
-        text = "## 満たす条件\n\n1．条件\n"
-        self.assertIn("番号の行の形が違う", self_check.requirement_error(text))
+    def test_shallow_fence_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n ```\n2. 例\n ```\n"), "続きの行の字下げが浅い")
 
-    def test_two_digit_numbers_pass(self) -> None:
-        text = "## 満たす条件\n\n" + "".join(f"{n}. 条件\n" for n in range(1, 12))
-        self.assertIsNone(self_check.requirement_error(text))
-        self.assertEqual(self_check.condition_numbers(text), list(range(1, 12)))
+    def test_backtick_info_fence_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n```foo`bar\n3. 条件\n"), "list の後ろに、番号の形の行")
+
+    def test_html_comment_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n<!--\n2. 隠れた行\n-->\n"), "list の後ろに、番号の形の行")
+
+    def test_details_block_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n<details>\n2. 例\n</details>\n"), "list の後ろに、番号の形の行")
+
+    def test_inline_comment_marker_is_just_text(self) -> None:
+        # 行の中の code の `<!--` は、ただの文字。後ろの番号の欠けを見逃さない。
+        self.assert_stops(_section("1. `<!--` は文字列\n3. 条件\n"), "[1, 3]")
+
+    def test_indented_number_after_list_stops(self) -> None:
+        self.assert_stops(_section("1. 条件\n\n説明\n\n   2. 字下げした番号\n"), "list の後ろに、番号の形の行")
 
 
 class RunRequirementsTest(unittest.TestCase):

@@ -6,9 +6,9 @@
 - git で追跡している JSON の file を、厳しい JSON として読めること。key の重複と、JSON の仕様に無い
   `NaN`・`Infinity`・`-Infinity` も不正とする。
 - 見た JSON の file が 0 件なら失敗にする (何も見ずに通らないため)。
-- `docs/requirements/` の直下の要求の文書 (README を除く) に「## 満たす条件」の節が 1 つだけあり、節の中の番号付きの
-  list の番号が 1 から欠けずに並ぶこと。点検 (checks/ci-evidence) が、この番号を tag ごとに読むため。見た要求の文書が
-  0 件なら失敗にする。
+- `docs/requirements/` の直下の要求の文書 (README を除く) の「## 満たす条件」の節が、決めた形であること
+  (parse_conditions)。番号は 1 から欠けずに並ぶ。点検 (checks/ci-evidence) が、この番号を tag ごとに読むため。見た
+  要求の文書が 0 件なら失敗にする。
 
 標準 library だけで動かす。repo の中で `python3 -I -B scripts/self_check.py` として走らせる。
 """
@@ -49,92 +49,81 @@ def json_error(text: str) -> str | None:
 
 REQUIREMENTS_DIR = PurePosixPath("docs/requirements")
 CONDITIONS_HEADING = "## 満たす条件"
-# 番号の行は、行の頭から半角の数字、点、空白の形 (`1. `) で書く。
-_CONDITION = re.compile(r"([0-9]+)\. ")
-# 数字 (全角も含む) と点 (全角も含む) で始まる行。決まりの形でなければ、番号の行の書き間違いとして止める。
-_NUMBER_LIKE = re.compile(r"[0-9０-９]+[.．]")
-# code block の囲み (3 文字以上の ` か ~)。囲みの中の見出しや番号は数えない。CommonMark と同じく、backtick の囲みは、
-# 後ろの情報の文字列に backtick があれば開かない。開いた囲みは、同じ記号で長さが同じ以上、後ろに空白しか無い行でだけ閉じる。
-_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)$")
+# 条件の行: 行の頭から、半角の数字、点、空白、文の順 (`1. 条件`)。
+_CONDITION = re.compile(r"([0-9]+)\. (?=\S)")
+# 番号の形の行 (全角の数字、点のない `1)`、空白の無い `1.条件` を含む)。条件の行の形でなければ止める。
+_NUMBER_LIKE = re.compile(r"[0-9０-９]+[.．)）]")
+# 節の終わり (どの深さの見出しでも)。
+_HEADING = re.compile(r"#{1,6}(\s|$)")
 
 
-def _outside_code(lines: list[str]) -> list[tuple[int, str]]:
-    """code block と HTML の comment の外の行だけを、(行の位置, 行) で返す。
+def parse_conditions(text: str) -> tuple[list[tuple[int, str]], str | None]:
+    """「満たす条件」の節の条件を (番号, 行の文) の順に読み、形が決まりに合わなければ理由も返す。
 
-    どちらも画面には条件として出ないので、中の見出しや番号を数えない。
+    守る性質: 返す番号は、画面に見える最上位の番号と同じ。そうと言い切れない書き方は、まねて読まずに止める。
+
+    - 節は、見出しのすぐ後ろの番号の list から始める。list の中の行は、条件の行、続きの行 (直前の番号の後ろの文の頭
+      まで、空白で字下げする)、空の行だけ。
+    - list の後ろには説明の段落を置いてよい。ただし、番号の形の行は (字下げしても) 置かない。code block や HTML の中の
+      番号も同じ。
+    - 見出しの行は、code block の中も含めて数える。2 つあれば止める。
     """
-    outside: list[tuple[int, str]] = []
-    fence: tuple[str, int] | None = None  # 開いた囲みの記号と長さ
-    in_comment = False
-    for index, line in enumerate(lines):
-        if in_comment:
-            in_comment = "-->" not in line
-            continue
-        match = _FENCE.match(line)
-        if fence is None:
-            if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
-                fence = (match.group(1)[0], len(match.group(1)))
-                continue
-            stripped = line.lstrip()
-            if stripped.startswith("<!--"):
-                in_comment = "-->" not in stripped[4:]
-                continue
-            outside.append((index, line))
-            # 行の途中で開き、同じ行で閉じない comment は、次の行から閉じるまでを数えない。
-            in_comment = line.rfind("<!--") > line.rfind("-->")
-            continue
-        if (
-            match
-            and match.group(1)[0] == fence[0]
-            and len(match.group(1)) >= fence[1]
-            and not match.group(2).strip()
-        ):
-            fence = None
-    return outside
-
-
-def _conditions_section(text: str) -> tuple[int, list[str]]:
-    """「満たす条件」の節の数と、最初の節の中の行 (code block の外だけ) を返す。"""
-    outside = _outside_code(text.splitlines())
-    starts = [position for position, (_, line) in enumerate(outside) if line.rstrip() == CONDITIONS_HEADING]
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.rstrip() == CONDITIONS_HEADING]
     if not starts:
-        return 0, []
-    section: list[str] = []
-    for _, line in outside[starts[0] + 1 :]:
-        if line.startswith(("## ", "# ")):
+        return [], f"「{CONDITIONS_HEADING}」の節が無い"
+    if len(starts) > 1:
+        return [], f"「{CONDITIONS_HEADING}」の節が {len(starts)} つある"
+    items: list[tuple[int, str]] = []
+    width = 0  # 直前の条件の行の、番号の後ろの文の頭の位置
+    in_list = True
+    for line in lines[starts[0] + 1 :]:
+        if _HEADING.match(line):
             break
-        section.append(line)
-    return len(starts), section
+        if not line.strip():
+            continue
+        body = line.lstrip(" ")
+        indent = len(line) - len(body)
+        if body.startswith("\t") or "\t" in line[:indent]:
+            return [], f"字下げに tab がある: {line.strip()!r} (空白で字下げする)"
+        if in_list:
+            match = _CONDITION.match(line)
+            if match:
+                items.append((int(match.group(1)), line[match.end() :].strip()))
+                width = match.end()
+                continue
+            if _NUMBER_LIKE.match(body):
+                if indent:
+                    return [], f"字下げした番号の行がある: {line.strip()!r} (条件の番号は行の頭に書く)"
+                return [], f"番号の行の形が違う: {line.strip()!r} (行の頭から、半角の数字、点、空白、文の順に書く)"
+            if not items:
+                return [], f"節の最初の行が、条件の行でない: {line.strip()!r}"
+            if indent >= width:
+                continue
+            if indent:
+                return [], (
+                    f"続きの行の字下げが浅い: {line.strip()!r} ({width} 字の空白で、番号の後ろの文の頭にそろえる)"
+                )
+            in_list = False  # 行の頭の、条件でない行で list が終わる
+        if _NUMBER_LIKE.match(body):
+            return [], f"条件の list の後ろに、番号の形の行がある: {line.strip()!r} (条件は list の中に書く)"
+    if not items:
+        return [], "「満たす条件」の節に、番号付きの条件が無い"
+    numbers = [number for number, _ in items]
+    if numbers != list(range(1, len(numbers) + 1)):
+        return items, f"条件の番号が 1 から欠けずに並んでいない: {numbers} (番号は付け替えず、外した条件も行を残す)"
+    return items, None
 
 
 def condition_numbers(text: str) -> list[int] | None:
-    """「満たす条件」の節の、番号付きの list の番号を順に返す。節が無ければ None。
-
-    番号の行は、行の頭から `1. ` の形で書く。字下げした続きの行、code block と HTML の comment の中、次の `## ` か
-    `# ` の見出しより後は数えない。
-    """
-    count, section = _conditions_section(text)
-    if count == 0:
-        return None
-    return [int(match.group(1)) for match in (_CONDITION.match(line) for line in section) if match]
+    """「満たす条件」の番号を順に返す。形が決まりに合わなければ None。"""
+    items, error = parse_conditions(text)
+    return None if error else [number for number, _ in items]
 
 
 def requirement_error(text: str) -> str | None:
     """要求の文書の「満たす条件」の形が決まりに合わなければ、理由を返す。"""
-    count, section = _conditions_section(text)
-    if count == 0:
-        return f"「{CONDITIONS_HEADING}」の節が無い"
-    if count > 1:
-        return f"「{CONDITIONS_HEADING}」の節が {count} つある"
-    for line in section:
-        if _NUMBER_LIKE.match(line) and not _CONDITION.match(line):
-            return f"番号の行の形が違う: {line.strip()!r} (行の頭から、半角の数字、点、空白の順に書く)"
-    numbers = condition_numbers(text) or []
-    if not numbers:
-        return "「満たす条件」の節に、番号付きの条件が無い"
-    if numbers != list(range(1, len(numbers) + 1)):
-        return f"条件の番号が 1 から欠けずに並んでいない: {numbers} (番号は付け替えず、外した条件も行を残す)"
-    return None
+    return parse_conditions(text)[1]
 
 
 def run_requirements(root: Path, paths: list[str]) -> int:
