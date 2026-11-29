@@ -29,11 +29,20 @@ jobs:
         with:
           # 後の step は repo の script を走らせるので、token を .git/config に残さない。
           persist-credentials: false
-      # runner の python3 を使う。標準 library だけで動くので、setup-python は足さない。
-      - name: Test the self-check
-        run: python3 -I -B -m unittest discover -s scripts/tests -v
+      # 要求の文書の形の確かめは、CommonMark の parser (markdown-it-py) で読む。uv で版を固定して入れる。uv の版は
+      # 部品の中の固定と揃える。この job には uv.lock が無いので、uv の cache は使わない。
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.12.21"
+          enable-cache: false
+      - name: Test the scripts
+        run: uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s scripts/tests -v
+      # JSON の確かめは標準 library だけで動くので、runner の python3 で走らせる。
       - name: Run the self-check
         run: python3 -I -B scripts/self_check.py
+      - name: Check the requirement documents
+        run: uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B scripts/check_requirements.py
 
   # template python-uv と部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6、#7)。
   # job の key が check の名前になる。
