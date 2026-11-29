@@ -4,19 +4,34 @@
 
 ## 状態
 
-準備中です。今あるのは repo の土台 (license、agent 向けの決まり、Dependabot、この repo 自身の CI) だけです。
-中身は、小さい検証 (PoC) で形を確かめながら足していきます。
+準備中です。小さい検証 (PoC) で形を確かめながら、中身を足しています。今は、Python + uv の組み合わせを作っている
+ところです。
 
-## 持つ予定のもの
+## 持つもの
 
-- 技術の推奨度と、その技術を選んだときに決まりやすい構造
-- 品質の要求と、その確かめ方
-- 複数の product で使う CI の部品、template、共有の設定
+- [要求](docs/requirements/): product に求める基準。stack (言語や道具) に依らない言葉で書く。
+- [組み合わせ (bundle)](docs/bundles/): stack ごとに、要求をどの部品で満たすか。
+- 部品 (作成中、#6): 複数の product の CI で使う composite action (`actions/`)。
+- template (作成中、#7): product の repo に置く file の Copier の template (`templates/`)。
+
+技術の推奨度と、その技術を選んだときに決まりやすい構造は、後で足します。
 
 ## 持たないもの
 
-- product ごとの仕様、計画、評価の結果。product の repo か、この repo の外に置きます。
+- product ごとの仕様、計画、点検の結果。product の repo か、この repo の外に置きます。
 - 検査を動かす仕組みそのもの。既存の道具を使い、この repo は期待値の意味と部品だけを持ちます。
+
+## 版
+
+repo 全体で 1 つの版を、git の tag (`v0.1.0` など) で付けます。部品も template も、同じ tag の版で使います。tag ごとに
+GitHub の release を作り、何が変わったか、product の側で要る対応、取り込むと CI が落ちうるかを書きます。
+
+- PoC の間は `0.x` にします。この間は、取り込むと CI が落ちうる変更も minor で上げ、release の説明に要る対応を書きます。
+- PoC を続けると決めたら `1.0.0` にし、次のように上げます。
+  - patch: product の CI の結果が変わらない直し。
+  - minor: 入力や部品を足す。既定の挙動は変えない。
+  - major: 取り込むと product の CI が落ちうる変更。
+- 要求の条件を変えたときは、版を上げます。条件と部品が変わらない文章の直し (誤字や説明の足し) では、tag を切りません。
 
 ## 名前
 
