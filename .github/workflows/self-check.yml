@@ -34,3 +34,27 @@ jobs:
         run: python3 -I -B -m unittest discover -s scripts/tests -v
       - name: Run the self-check
         run: python3 -I -B scripts/self_check.py
+
+  # 部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6)。job の key が check の名前になる。
+  python-uv-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # engineering-catalog は catalog/ に置き、見本を workspace の root に写す。部品の step は workspace の root で
+      # 動くため。見本の設定で、ruff と pytest は catalog/ を見ない。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalog
+          persist-credentials: false
+      - name: Place the fixture
+        run: cp -R catalog/tests/fixtures/python-uv/. .
+      - name: Run the component
+        uses: ./catalog/actions/python-uv-ci
+        with:
+          format-check: "true"
+      # 部品が test の結果の file を残したかを確かめる (見本の test は 1 件)。
+      - name: Check the test results file
+        run: |
+          f="$RUNNER_TEMP/python-uv-ci/junit.xml"
+          test -s "$f" || { echo "::error::test の結果の file が無い: $f"; exit 1; }
+          grep -q 'tests="1"' "$f" || { echo "::error::test の数が見本と合わない"; cat "$f"; exit 1; }

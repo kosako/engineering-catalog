@@ -1,0 +1,70 @@
+# engineering-catalog の Python + uv の CI の部品 (docs/bundles/python-uv.md)。
+# 呼ぶ側の job の step から、40 桁の SHA で pin して呼ぶ。job の枠 (権限、timeout、concurrency、runs-on) と
+# checkout は、呼ぶ側の ci.yml が持つ。step は workspace の root (呼ぶ側の repo の root) で動く。
+name: python-uv-ci
+description: uv で依存を入れ、ruff と pytest を走らせ、test の結果を JUnit XML で残す
+inputs:
+  format-check:
+    description: "ruff format --check を走らせるか (true か false)"
+    required: false
+    default: "false"
+  pytest-args:
+    description: "pytest に渡す引数 (空白で区切る。引用符は解釈しない)"
+    required: false
+    default: "-q"
+runs:
+  using: composite
+  steps:
+    # 入力は文字列で届くので、決まった値かを先に確かめる。入力は env で渡し、run の本文に埋め込まない。
+    - name: Check inputs
+      shell: bash
+      env:
+        FORMAT_CHECK: ${{ inputs.format-check }}
+      run: |
+        case "$FORMAT_CHECK" in
+          true|false) ;;
+          *) echo "::error::format-check は true か false で指定する (今の値: $FORMAT_CHECK)"; exit 1 ;;
+        esac
+
+    # uv の版は部品の中で固定する (全部の repo が同じ版の uv で動く)。Python は .python-version の版を uv が入れる
+    # ので、runner に入っている Python には頼らない。
+    - name: Set up uv
+      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      with:
+        version: "0.12.21"
+
+    # ruff と pytest は、呼ぶ側の uv.lock の版で動く (手元と CI で同じ版になる)。
+    - name: Install dependencies
+      shell: bash
+      run: uv sync --locked
+
+    - name: Ruff check
+      shell: bash
+      run: uv run ruff check .
+
+    - name: Ruff format check
+      if: inputs.format-check == 'true'
+      shell: bash
+      run: uv run ruff format --check .
+
+    # 結果は test ごとの成否と skip が分かる JUnit XML で残す。test が 0 件なら pytest は終了 code 5 で失敗する。
+    - name: Pytest
+      shell: bash
+      env:
+        PYTEST_ARGS: ${{ inputs.pytest-args }}
+        RESULTS_DIR: ${{ runner.temp }}/python-uv-ci
+      run: |
+        mkdir -p "$RESULTS_DIR"
+        read -r -a args <<< "$PYTEST_ARGS"
+        uv run pytest "${args[@]}" --junitxml="$RESULTS_DIR/junit.xml"
+
+    # test が失敗した run でも結果を残す。artifact の名前は job ごとに分ける (同じ job を matrix で並べる使い方には、
+    # まだ対応していない)。
+    - name: Keep test results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: python-uv-ci-junit-${{ github.job }}
+        path: ${{ runner.temp }}/python-uv-ci/junit.xml
+        retention-days: 14
+        if-no-files-found: warn

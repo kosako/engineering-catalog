@@ -4,12 +4,14 @@
 # cooldown: release から 7 日たってから提案する (Dependabot の既定は 3 日)。乗っ取られた release が
 # CI で動く前に、見つかる時間を取るため。security updates は待たない。
 #
-# composite action を repo の中に足したら、その directory も Dependabot に見せる
-# (directory を directories の一覧に替える)。
+# 部品 (composite action) の中の pin も上げるので、actions/ の下も見せる。ただし、その PR は pin-check の対象外
+# (pin-check が見るのは .github/workflows/ だけ) なので、AI の review で扱う。
 version: 2
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/actions/*"
     schedule:
       interval: "weekly"
     cooldown:
