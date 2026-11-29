@@ -13,13 +13,16 @@
 - [組み合わせ (bundle)](docs/bundles/): stack ごとに、要求をどの部品で満たすか。
 - 部品: 複数の product の CI で使う composite action (`actions/`)。
 - template: product の repo に置く file の Copier の template (`templates/`)。入口は root の `copier.yml`。
+- 点検: product の CI の証跡と記録を読み、要求の条件ごとの判定を出す script (`checks/ci-evidence/`)。手元で動かし、
+  結果は残さない。
 
 技術の推奨度と、その技術を選んだときに決まりやすい構造は、後で足します。
 
 ## 持たないもの
 
 - product ごとの仕様、計画、点検の結果。product の repo か、この repo の外に置きます。
-- 検査を動かす仕組みそのもの。既存の道具を使い、この repo は期待値の意味と部品だけを持ちます。
+- 検査を定期的に動かす仕組み (hook や schedule)。既存の道具を使い、この repo は期待値の意味、部品、点検の script だけを
+  持ちます。
 
 ## 版
 

@@ -36,4 +36,5 @@
 uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s scripts/tests -v
 python3 -I -B scripts/self_check.py
 uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B scripts/check_requirements.py
+uv run --no-project --with pyyaml==6.0.2 --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s checks/ci-evidence/tests -v
 ```

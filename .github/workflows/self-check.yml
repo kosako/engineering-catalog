@@ -43,6 +43,11 @@ jobs:
         run: python3 -I -B scripts/self_check.py
       - name: Check the requirement documents
         run: uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B scripts/check_requirements.py
+      # 点検 ci-evidence の test。GitHub の API は作り物に替え、版は一時の git の repo の tag で作る (checkout には tag が無い)。
+      - name: Test the ci-evidence checker
+        run: >-
+          uv run --no-project --with pyyaml==6.0.2 --with markdown-it-py==4.2.0 --
+          python -I -B -m unittest discover -s checks/ci-evidence/tests -v
 
   # template python-uv と部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6、#7)。
   # job の key が check の名前になる。
