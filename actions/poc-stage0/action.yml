@@ -1,0 +1,10 @@
+# PoC 段 0 (#2) の検証用の composite action。呼ぶ側の check の名前と、Dependabot の pin の更新を
+# 確かめるためだけに置く。product では使わない。この branch は main に merge しない。
+name: poc-stage0
+description: PoC 段 0 の検証用 (版を表示するだけ)
+runs:
+  using: composite
+  steps:
+    - name: Show version
+      shell: bash
+      run: echo "poc-stage0 v0.0.1"
