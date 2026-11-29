@@ -12,7 +12,8 @@ usage: check_rendered_python_uv.py <template を当てた directory> <部品の 
 - template が描いたそのままの ci.yml と dependabot.yml が、決めた中身 (この file の期待値) と丸ごと同じであること。
   key が 1 つ増えても、値が 1 つ変わっても止まる。template を変えるときは、期待値も同じ PR で直す。product が後から
   足す変更は、この確かめの対象ではない。
-文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。
+文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。例外は、部品の pin の行の
+すぐ上と下にある印の comment の行で、YAML では読めないので、file の行として見る (check_pin_neighbors)。
 
 PyYAML が要る。CI では `uv run --no-project --with pyyaml==6.0.2 -- python ...` で入れる。
 """
@@ -35,6 +36,10 @@ READ_ONLY = {"contents": "read"}
 # は見分けられないので、許す側を決める。ci.hardened-workflow の 6)。private な repo を agent-tools #803 の手元の runner に
 # 向ける式を template に入れるときは、この一覧と確かめ方も合わせて直す。
 GITHUB_RUNNERS = {"ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"}
+# 部品の pin の行のすぐ上と下に置く印の行。版をまたいで変えない。pin の行のすぐ隣の行が変わると、Dependabot が先に
+# pin を上げた repo で、copier update が pin の行と競合する (Copier 9.19.1 で確かめた)。
+PIN_ABOVE = "      # ---- engineering-catalog の部品 (この step は template が書く) ----"
+PIN_BELOW = "        # ---- 入力は Copier の質問の答えから template が書く ----"
 # Dependabot の schedule.interval が受け付ける値 (cron は template では使わない)。
 INTERVALS = {"daily", "weekly", "monthly", "quarterly", "semiannually", "yearly"}
 
@@ -122,6 +127,21 @@ def _check_job(name: str, job: dict) -> list[str]:
             errors.append(f"ci.yml: job {name} の checkout が credential を残す (ci.hardened-workflow の 2)")
     if name == "test" and not checkouts:
         errors.append("ci.yml: job test に checkout の step が無い")
+    return errors
+
+
+def check_pin_neighbors(text: str) -> list[str]:
+    """部品の pin の行のすぐ上と下が、決めた印の行かを見る。"""
+    lines = text.split("\n")
+    found = [i for i, line in enumerate(lines) if COMPONENT in line and not line.lstrip().startswith("#")]
+    if len(found) != 1:
+        return [f"ci.yml: 部品の pin の行が 1 つではない ({len(found)} 個)"]
+    i = found[0]
+    errors: list[str] = []
+    if i == 0 or lines[i - 1] != PIN_ABOVE:
+        errors.append("ci.yml: 部品の pin の行のすぐ上が、決めた印の行でない (版をまたいで変えない行)")
+    if i + 1 >= len(lines) or lines[i + 1] != PIN_BELOW:
+        errors.append("ci.yml: 部品の pin の行のすぐ下が、決めた印の行でない (版をまたいで変えない行)")
     return errors
 
 
@@ -314,6 +334,11 @@ def run(root: Path, head: str, format_check: bool) -> list[str]:
     for path, check in checks:
         data, error = _load(path)
         errors.extend([error] if error else check(data))
+    ci_path = root / ".github/workflows/ci.yml"
+    try:
+        errors.extend(check_pin_neighbors(ci_path.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError):
+        pass  # 読めないことは、上の YAML の読み込みが知らせる
     ruff_base = root / "ruff-base.toml"
     if not ruff_base.is_file() or ruff_base.stat().st_size == 0:
         errors.append("ruff-base.toml が無いか空")

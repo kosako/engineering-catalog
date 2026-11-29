@@ -50,7 +50,12 @@ test の結果は `${{ runner.temp }}/python-uv-ci/junit.xml` に書き、artifa
 
 template で置いた `ci.yml` では、部品の入力を Copier の質問の答えで変えます。部品の step に `with:` を手で足しません。
 部品の pin の行は版ごとに変わるので、そのすぐ下に手で足した行は、`copier update` のたびに競合します (Copier 9.19.1 で
-確かめた)。答えから template が書いた行なら、競合しません。
+確かめた)。
+
+template は、pin の行のすぐ上と下に、印の comment の行 (`# ---- … ----`) を置きます。この 2 行は版をまたいで変えません。
+pin の行のすぐ隣の行が変わると、Dependabot が先に pin を上げた repo で、`copier update` が pin の行と競合するためです。
+印の行があるので、Dependabot が先に pin を上げていても、答えを変える `copier update` は競合しません (同じく確かめた)。
+template を直すときも、この 2 行は変えません (engineering-catalog の CI が確かめる)。
 
 | 質問 | 既定 | 答えで変わること |
 | --- | --- | --- |
@@ -68,9 +73,12 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref <今の版> --data 
 ```
 
 質問の無い版 (v0.1.0) で当てた repo は、新しい版を取り込む前に見送りを入れることがあります。たとえば、Dependabot が
-新しい版の PR を出し、整形の検査で CI が落ちたときです。そのときは、新しい版を答え false で当てた出力から、部品の step の
-`with:` の 2 行をそのまま写した PR を先に入れます。1 文字でも違うと、後の `copier update` で競合します。写した後の
-`copier update` では、答えを false にして当てます。
+新しい版の PR を出し、整形の検査で CI が落ちたときです。そのときは、新しい版を答え false で当てた出力から、部品の step のまわり
+(上の comment から `with:` の 2 行まで) を写した PR を先に入れます。pin の行だけは、今の行のままにします。1 文字でも
+違うと、後の `copier update` で競合します。写した後の `copier update` では、答えを false にして当てます。
+
+v0.1.0 で当てた repo は、見送らない場合も、v0.2.0 への `copier update` で 1 回だけ競合します。v0.2.0 で、pin の行の
+すぐ隣に印の行が入るためです。template の側 (`after updating` の側) を採って直します。
 
 ```sh
 # 写す元を、repo の外の空の directory に描く
@@ -102,7 +110,8 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref <Dependabot が上�
   いないためです。
 - 既にある file がある repo に、`--overwrite` を付けずに当てると、Copier はぶつかりを知らせて何も書かずに止まります。
 - template が置く `ci.yml` の部品の pin は、template の版と同じ commit を指します。Dependabot が先に pin を上げていても、
-  同じ版の `copier update` の結果と同じ行になるので、ぶつかりません (Copier 9.19.1 で確かめた)。
+  同じ版の `copier update` の結果と同じ行になるので、ぶつかりません (Copier 9.19.1 で確かめた)。pin の行のすぐ隣の行が
+  変わらないことが前提で、そのために印の行を置いています (上の「部品の入力の変え方」)。
 - template の中の外部の action の pin (例: `actions/checkout`) は、Dependabot が上げません (template の file は `.jinja`
   で終わるため)。engineering-catalog の版を切るときに、手で上げます。そのときは、この repo の CI が照らす期待値
   (`scripts/check_rendered_python_uv.py`) も直します。product の側の pin は、product の Dependabot が上げます。
