@@ -29,10 +29,43 @@ stack ごとに、どの部品でどう満たすかは [組み合わせ (bundle)
 
 ## 外すときの記録の置き場
 
-- 品質の基準 (lint、format、test) を外すときは、product の repo の file に、理由と見直す時期を書きます。この file は
-  PoC の段 5 で作ります。
+- 品質の基準 (lint、format、test) を外すときは、product の repo の `.github/engineering-catalog.yaml` に、理由と見直す
+  時期を書きます。形は下の「記録の file の形」にあります。
 - 守りの基準 (CI の権限、pin、更新の道具) を外すときは、public な repo の file には書かず、手元の記録に置きます。守りの
   抜けを公開しないためです。private な repo も、公開に切り替えたときに漏れないよう、同じ分け方にします。
+
+### 記録の file の形
+
+```yaml
+# engineering-catalog の要求から外しているもの (engineering-catalog の docs/requirements/README.md)。
+# 使う部品と版は書かない (ci.yml と .copier-answers.yml が正本)。品質の基準の例外だけを書く。
+schema_version: 1
+exceptions:
+  - requirement: quality.lint-format
+    condition: 4
+    decision: defer
+    reason: 既存の file の整形を、ほかの変更と別の PR に分けるため
+    review_when: 2027-03-31
+    issue: 123
+```
+
+| 項目 | 中身 |
+| --- | --- |
+| `schema_version` | この形の版。今は `1` |
+| `requirement` | 要求の ID。この directory の file の名前から `.md` を除いたもの (例: `quality.lint-format`) |
+| `condition` | 外す条件の番号 (要求の文書の「満たす条件」の番号) |
+| `decision` | 今は `defer` (今はやらず、後でやる) だけ。ほかの値は、要るときに足す |
+| `reason` | 外す理由を 1 行で |
+| `review_when` | いつ見直すかを 1 行で。日付か、後から読んでも 1 つに決まる出来事で書く (「次の四半期」のように、読む時期で指す先が変わる書き方はしない) |
+| `issue` | 戻す作業の Issue の番号 (同じ repo の Issue)。`defer` では必ず書く |
+
+- 最初の例外が出たときに作ります。例外が無くなったら、その項目を消します。何も残らなければ、file も消します。
+- template では配りません。product の PR が書きます。Copier の管理の外なので、`copier update` で競合しません。
+- 使う部品と版は書きません。同じことを 2 か所に書くと、道具が直す側とずれるためです。
+- CI の動きの変更と合わせて書きます。組み合わせが外し方を持つときは、それに従います (例: python-uv では、質問
+  `format_check` の答えを false にする。[組み合わせの文書](../bundles/python-uv.md#部品の入力の変え方))。
+- 記録した条件は、合格に数えません。後で作る点検が、CI の動きと記録の食い違い (記録の無い見送り、見送っていない
+  記録) も知らせます。
 
 ## 条件を変えるとき
 
