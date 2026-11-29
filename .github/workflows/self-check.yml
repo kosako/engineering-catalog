@@ -58,11 +58,20 @@ jobs:
       - name: Apply the template
         run: uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --overwrite catalog . < /dev/null
       # template が置いた file を YAML として読み、要求の条件に当たる値を確かめる (文字列の検索では見ない)。
-      # 見本の pyproject.toml を使わないよう --no-project で動かし、PyYAML の版を固定する。
+      # 見本の pyproject.toml を使わないよう --no-project で動かし、PyYAML の版を固定する。既定の答えでは、整形の検査を
+      # 走らせる (format_check が true) ことも確かめる。
       - name: Check the rendered files
         run: |
           head="$(git -C catalog rev-parse HEAD)"
-          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py . "$head"
+          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py . "$head" true
+      # 整形の検査を見送る答え (format_check が false) でも描き、部品の step に入力が入った形を確かめる。見本とは別の
+      # directory に描く。
+      - name: Check the rendered files with the format check deferred
+        run: |
+          head="$(git -C catalog rev-parse HEAD)"
+          deferred="$RUNNER_TEMP/rendered-deferred"
+          uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --data format_check=false catalog "$deferred" < /dev/null
+          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py "$deferred" "$head" false
       # 決まりに合わない入力で、部品が止まることを確かめる。入力の確かめの step で止まり、test の結果の file を作らない
       # ので、artifact も作られない (下の本来の呼び出しの artifact とぶつからない)。
       - name: Reject a bad format-check
@@ -86,10 +95,26 @@ jobs:
         run: |
           test "$BAD_FORMAT_CHECK" = failure || { echo "::error::format-check の誤りで部品が止まらなかった"; exit 1; }
           test "$BAD_PYTEST_ARGS" = failure || { echo "::error::複数行の pytest-args で部品が止まらなかった"; exit 1; }
+      # 既定の入力の部品が、整形の検査を走らせることを確かめる。lint は通り、整形だけがずれた file (引用符が ' ) を置く。
+      # 部品は整形の検査の step で止まり、pytest を走らせないので、test の結果の file も artifact も作らない。
+      - name: Place a file that only the format check rejects
+        run: |
+          printf "VALUE = 'a'\n" > format_only.py
+          uv run ruff check format_only.py
+      - name: Reject the misformatted file with the default inputs
+        id: default-format-check
+        continue-on-error: true
+        uses: ./catalog/actions/python-uv-ci
+      - name: Check that the default inputs ran the format check
+        env:
+          DEFAULT_FORMAT_CHECK: ${{ steps.default-format-check.outcome }}
+        run: |
+          test "$DEFAULT_FORMAT_CHECK" = failure || { echo "::error::既定の入力で、整形のずれた file が通った"; exit 1; }
+          test ! -e "$RUNNER_TEMP/python-uv-ci/junit.xml" || { echo "::error::整形の検査の前に pytest が走った"; exit 1; }
+          rm format_only.py
+      # 既定の入力で、部品を最後まで走らせる。
       - name: Run the component
         uses: ./catalog/actions/python-uv-ci
-        with:
-          format-check: "true"
       # 部品が test の結果の file を残したかを確かめる (見本の test は 1 件)。
       - name: Check the test results file
         run: |

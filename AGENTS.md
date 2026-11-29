@@ -25,6 +25,8 @@
 - 変更は Issue ごとに小さく保ち、関係の無い整理を混ぜない。
 - 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。
   今は CI では確かめていないので、review で見る。
+- template の `ci.yml` の部品の pin の行の、すぐ上と下の印の comment の行は変えない。変えると、Dependabot が先に pin を
+  上げた product で `copier update` が競合する (`docs/bundles/python-uv.md`)。CI の `check_rendered_python_uv.py` が確かめる。
 - `.github/repo-baseline.json` の `required_checks` は、default branch が必須にする check の名前の一覧。CI の job の
   名前を変える・消すときは、同じ変更で一覧も直す。
 

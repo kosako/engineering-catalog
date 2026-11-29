@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """template python-uv を当てた結果を、YAML として読んで確かめる (engineering-catalog の CI で使う)。
 
-usage: check_rendered_python_uv.py <template を当てた directory> <部品の pin が指すべき 40 桁の SHA>
+usage: check_rendered_python_uv.py <template を当てた directory> <部品の pin が指すべき 40 桁の SHA> <true|false>
+
+3 つ目の引数は、質問 format_check の答えとして当てた値。.copier-answers.yml の答えがこれと同じかを見て、ci.yml の
+期待値もこの値で選ぶ (答えだけから選ぶと、質問の既定が誤って変わっても気づけないため)。
 
 確かめることは 2 つ。
 - 要求 ci.hardened-workflow と deps.update-automation の条件に当たる値 (docs/requirements/)。外れたときに、どの条件
@@ -9,7 +12,8 @@ usage: check_rendered_python_uv.py <template を当てた directory> <部品の 
 - template が描いたそのままの ci.yml と dependabot.yml が、決めた中身 (この file の期待値) と丸ごと同じであること。
   key が 1 つ増えても、値が 1 つ変わっても止まる。template を変えるときは、期待値も同じ PR で直す。product が後から
   足す変更は、この確かめの対象ではない。
-文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。
+文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。例外は、部品の pin の行の
+まわりで、印の comment の行と file の末尾 (空行や改行) は YAML では読めないので、file の行として見る (check_pin_neighbors)。
 
 PyYAML が要る。CI では `uv run --no-project --with pyyaml==6.0.2 -- python ...` で入れる。
 """
@@ -32,6 +36,10 @@ READ_ONLY = {"contents": "read"}
 # は見分けられないので、許す側を決める。ci.hardened-workflow の 6)。private な repo を agent-tools #803 の手元の runner に
 # 向ける式を template に入れるときは、この一覧と確かめ方も合わせて直す。
 GITHUB_RUNNERS = {"ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"}
+# 部品の pin の行のすぐ上と下に置く印の行。版をまたいで変えない。pin の行のすぐ隣の行が変わると、Dependabot が先に
+# pin を上げた repo で、copier update が pin の行と競合する (Copier 9.19.1 で確かめた)。
+PIN_ABOVE = "      # ---- engineering-catalog の部品 (この step は template が書く) ----"
+PIN_BELOW = "        # ---- 入力は Copier の質問の答えから template が書く ----"
 # Dependabot の schedule.interval が受け付ける値 (cron は template では使わない)。
 INTERVALS = {"daily", "weekly", "monthly", "quarterly", "semiannually", "yearly"}
 
@@ -122,6 +130,36 @@ def _check_job(name: str, job: dict) -> list[str]:
     return errors
 
 
+def expected_after_pin(format_check: bool) -> list[str]:
+    """部品の pin の行の後ろから file の末尾までの、決めた行 (最後の空の要素は、末尾の改行 1 つを表す)。"""
+    inputs = [] if format_check else ["        with:", '          format-check: "false"']
+    return [PIN_BELOW, *inputs, ""]
+
+
+def check_pin_neighbors(text: str, format_check: bool) -> list[str]:
+    """部品の pin の行のすぐ上が印の行か、pin の行の後ろから file の末尾までが決めた行と同じかを見る。
+
+    pin の行の後ろには、印の行と、答えで書く入力の行だけがあり、file は改行 1 つで終わる。余分な空行や末尾の改行の
+    欠けも、ここで止まる。
+    """
+    lines = text.split("\n")
+    found = [i for i, line in enumerate(lines) if COMPONENT in line and not line.lstrip().startswith("#")]
+    if len(found) != 1:
+        return [f"ci.yml: 部品の pin の行が 1 つではない ({len(found)} 個)"]
+    i = found[0]
+    errors: list[str] = []
+    if i == 0 or lines[i - 1] != PIN_ABOVE:
+        errors.append("ci.yml: 部品の pin の行のすぐ上が、決めた印の行でない (版をまたいで変えない行)")
+    after = lines[i + 1 :]
+    expected = expected_after_pin(format_check)
+    if after != expected:
+        errors.append(
+            "ci.yml: 部品の pin の行から file の末尾までが、決めた行と違う"
+            f" (印の行、入力の行、末尾の改行 1 つ。今の行: {after!r}、決めた行: {expected!r})"
+        )
+    return errors
+
+
 def check_dependabot(config: object) -> list[str]:
     if not isinstance(config, dict):
         return ["dependabot.yml: 中身が mapping でない"]
@@ -163,7 +201,7 @@ def check_dependabot(config: object) -> list[str]:
     return errors
 
 
-def check_answers(answers: object) -> list[str]:
+def check_answers(answers: object, format_check: bool) -> list[str]:
     if not isinstance(answers, dict):
         return [".copier-answers.yml: 中身が mapping でない"]
     errors: list[str] = []
@@ -171,6 +209,11 @@ def check_answers(answers: object) -> list[str]:
         errors.append(".copier-answers.yml: template が python-uv でない")
     if not answers.get("_commit"):
         errors.append(".copier-answers.yml: _commit (当てた版) が無い")
+    if answers.get("format_check") is not format_check:
+        errors.append(
+            f".copier-answers.yml: format_check が当てた答え ({str(format_check).lower()}) と違う:"
+            f" {answers.get('format_check')!r}"
+        )
     return errors
 
 
@@ -203,7 +246,11 @@ EXPECTED_DEPENDABOT = {
 }
 
 
-def expected_ci(head: str) -> dict:
+def expected_ci(head: str, format_check: bool) -> dict:
+    # 整形の検査を見送るときだけ、部品の step に入力を書く (質問 format_check の答えが false)。
+    component: dict = {"uses": COMPONENT + head}
+    if not format_check:
+        component["with"] = {"format-check": "false"}
     return {
         "name": "CI",
         "on": {"pull_request": None, "push": {"branches": ["main"]}},
@@ -215,7 +262,7 @@ def expected_ci(head: str) -> dict:
                 "timeout-minutes": 15,
                 "steps": [
                     {"uses": CHECKOUT, "with": {"persist-credentials": False}},
-                    {"uses": COMPONENT + head},
+                    component,
                 ],
             }
         },
@@ -247,11 +294,11 @@ def _differences(actual: object, expected: object, where: str) -> list[str]:
     return []
 
 
-def check_ci_snapshot(ci: object, head: str) -> list[str]:
+def check_ci_snapshot(ci: object, head: str, format_check: bool) -> list[str]:
     """template が描いたそのままの ci.yml が、決めた中身と丸ごと同じかを見る。"""
     if not isinstance(ci, dict):
         return []  # check_ci が知らせる
-    return [f"ci.yml (決めた中身と違う): {d}" for d in _differences(ci, expected_ci(head), "ci")]
+    return [f"ci.yml (決めた中身と違う): {d}" for d in _differences(ci, expected_ci(head, format_check), "ci")]
 
 
 def check_dependabot_snapshot(config: object) -> list[str]:
@@ -289,16 +336,24 @@ def _load(path: Path) -> tuple[object, str | None]:
         return None, f"{path.name}: 読めない: {error}"
 
 
-def run(root: Path, head: str) -> list[str]:
+def run(root: Path, head: str, format_check: bool) -> list[str]:
     errors: list[str] = []
     checks = (
-        (root / ".github/workflows/ci.yml", lambda data: check_ci(data, head) + check_ci_snapshot(data, head)),
+        (
+            root / ".github/workflows/ci.yml",
+            lambda data: check_ci(data, head) + check_ci_snapshot(data, head, format_check),
+        ),
         (root / ".github/dependabot.yml", lambda data: check_dependabot(data) + check_dependabot_snapshot(data)),
-        (root / ".copier-answers.yml", check_answers),
+        (root / ".copier-answers.yml", lambda data: check_answers(data, format_check)),
     )
     for path, check in checks:
         data, error = _load(path)
         errors.extend([error] if error else check(data))
+    ci_path = root / ".github/workflows/ci.yml"
+    try:
+        errors.extend(check_pin_neighbors(ci_path.read_text(encoding="utf-8"), format_check))
+    except (OSError, UnicodeDecodeError):
+        pass  # 読めないことは、上の YAML の読み込みが知らせる
     ruff_base = root / "ruff-base.toml"
     if not ruff_base.is_file() or ruff_base.stat().st_size == 0:
         errors.append("ruff-base.toml が無いか空")
@@ -306,10 +361,10 @@ def run(root: Path, head: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or not FULL_SHA.fullmatch(argv[1]):
-        print("usage: check_rendered_python_uv.py <directory> <40 桁の SHA>", file=sys.stderr)
+    if len(argv) != 3 or not FULL_SHA.fullmatch(argv[1]) or argv[2] not in ("true", "false"):
+        print("usage: check_rendered_python_uv.py <directory> <40 桁の SHA> <true|false>", file=sys.stderr)
         return 2
-    errors = run(Path(argv[0]), argv[1])
+    errors = run(Path(argv[0]), argv[1], argv[2] == "true")
     for error in errors:
         print(f"::error::{error}")
     if errors:
