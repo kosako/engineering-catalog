@@ -1,0 +1,430 @@
+"""checks/ci-evidence/ci_evidence.py の test。PyYAML と markdown-it-py が要る。
+
+uv run --no-project --with pyyaml==6.0.2 --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s checks/ci-evidence/tests -v
+
+GitHub の API は作り物 (FakeApi) に替え、network を使わない。engineering-catalog の版は、一時の git の repo に
+tag を切って作る (CI の checkout には tag が無いため)。中身はすべて作り物で、実在の product の名前を使わない。
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import ci_evidence  # noqa: E402
+
+CREATED = datetime(2026, 11, 29, 5, 24, 15, tzinfo=timezone.utc)
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+REPO = "example/product"
+SHA = "a" * 40
+OTHER_SHA = "b" * 40
+
+TESTING_DOC = """# testing.ci-test-evidence
+
+## 満たす条件
+
+1. test を走らせる。
+2. 結果を残す。
+3. 0 件を合格にしない。
+4. 全部 skip を合格にしない。
+5. 別の commit の run を使わない。
+"""
+
+LINT_V1 = """# quality.lint-format
+
+## 満たす条件
+
+1. lint を走らせる。
+2. 同じ版の道具。
+3. 共通の規則。
+"""
+
+LINT_V2 = LINT_V1 + "4. 整形の検査を走らせる。\n"
+LINT_V3 = LINT_V1 + "4. (外した: v0.3.0) 整形の検査を走らせる。\n"
+
+ACTION = """name: python-uv-ci
+inputs:
+  format-check:
+    default: "{default}"
+  pytest-args:
+    default: "-q"
+runs:
+  using: composite
+  steps: []
+"""
+
+
+def _git(root: Path, *args: str) -> str:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.invalid",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    }
+    done = subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return done.stdout.strip()
+
+
+def make_catalog(directory: Path, versions: list[tuple[str, str, str]]) -> dict[str, str]:
+    """(tag, quality.lint-format の文書, 部品の format-check の既定) ごとに commit と tag を作り、tag → SHA を返す。"""
+    _git(directory, "init", "-q")
+    shas = {}
+    for tag, lint, default in versions:
+        files = {
+            "docs/requirements/README.md": "# 要求\n",
+            "docs/requirements/testing.ci-test-evidence.md": TESTING_DOC,
+            "docs/requirements/quality.lint-format.md": lint,
+            "actions/python-uv-ci/action.yml": ACTION.format(default=default),
+        }
+        for path, text in files.items():
+            (directory / path).parent.mkdir(parents=True, exist_ok=True)
+            (directory / path).write_text(text, encoding="utf-8")
+        _git(directory, "add", "-A")
+        _git(directory, "commit", "-q", "-m", tag)
+        _git(directory, "tag", tag)
+        shas[tag] = _git(directory, "rev-parse", "HEAD")
+    return shas
+
+
+def ci_yml(pin: str, format_check: str | None = None) -> str:
+    text = (
+        "name: CI\njobs:\n  test:\n    steps:\n"
+        f"      - uses: actions/checkout@{'c' * 40}\n"
+        f"      - uses: kosako/engineering-catalog/actions/python-uv-ci@{pin}\n"
+    )
+    if format_check is not None:
+        text += f"        with:\n          format-check: {format_check}\n"
+    return text
+
+
+def junit_zip(tests: int, skipped: int, member: str = "junit.xml", extra: str = "") -> bytes:
+    xml = (
+        f'<?xml version="1.0" encoding="utf-8"?>{extra}<testsuites name="pytest tests">'
+        f'<testsuite name="pytest" errors="0" failures="0" skipped="{skipped}" tests="{tests}"></testsuite>'
+        "</testsuites>"
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(member, xml)
+    return buffer.getvalue()
+
+
+def _content(text: str) -> dict:
+    return {"type": "file", "encoding": "base64", "content": base64.b64encode(text.encode("utf-8")).decode()}
+
+
+class FakeApi:
+    def __init__(self) -> None:
+        self.json: dict[str, object] = {}
+        self.bytes: dict[str, bytes] = {}
+
+    def get_json(self, path: str) -> object:
+        if path not in self.json:
+            raise ci_evidence.NotFound(path)
+        value = self.json[path]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    def get_bytes(self, path: str, limit: int) -> bytes:
+        if path not in self.bytes:
+            raise ci_evidence.NotFound(path)
+        return self.bytes[path]
+
+
+def product_api(
+    ci: str,
+    answers: str | None = None,
+    record: str | None = None,
+    conclusion: str = "success",
+    zip_data: bytes | None = None,
+    retention_days: int = 14,
+    expired: bool = False,
+    run_head: str = SHA,
+    remote_tags: list[str] | None = None,
+) -> FakeApi:
+    api = FakeApi()
+    base = f"repos/{REPO}/contents"
+    api.json[f"{base}/.github/workflows/ci.yml?ref={SHA}"] = _content(ci)
+    if answers is not None:
+        api.json[f"{base}/.copier-answers.yml?ref={SHA}"] = _content(answers)
+    if record is not None:
+        api.json[f"{base}/.github/engineering-catalog.yaml?ref={SHA}"] = _content(record)
+    api.json[f"repos/{REPO}/commits/{SHA}/check-runs?check_name=test&filter=latest&per_page=100"] = {
+        "check_runs": [
+            {"head_sha": SHA, "status": "completed", "conclusion": conclusion, "check_suite": {"id": 7}}
+        ]
+    }
+    api.json[f"repos/{REPO}/actions/runs?head_sha={SHA}&per_page=100"] = {
+        "workflow_runs": [
+            {"id": 11, "check_suite_id": 6, "head_sha": SHA},
+            {"id": 12, "check_suite_id": 7, "head_sha": run_head},
+        ]
+    }
+    api.json[f"repos/{REPO}/actions/runs/12/artifacts?per_page=100"] = {
+        "artifacts": [
+            {
+                "id": 99,
+                "name": "python-uv-ci-junit-test",
+                "expired": expired,
+                "created_at": CREATED.strftime(TIME_FORMAT),
+                "expires_at": (CREATED + timedelta(days=retention_days, seconds=-1)).strftime(TIME_FORMAT),
+                "workflow_run": {"id": 12, "head_sha": run_head},
+            }
+        ]
+    }
+    api.bytes["repos/example/product/actions/artifacts/99/zip"] = (
+        zip_data if zip_data is not None else junit_zip(2329, 0)
+    )
+    api.json["repos/kosako/engineering-catalog/tags?per_page=100"] = [
+        {"name": t} for t in (remote_tags if remote_tags is not None else ["v0.1.0", "v0.2.0"])
+    ]
+    return api
+
+
+RECORD = """schema_version: 1
+exceptions:
+  - requirement: quality.lint-format
+    condition: 4
+    decision: defer
+    reason: 整形を別の PR に分ける
+    review_when: 2027-03-31
+    issue: 42
+"""
+
+
+class CheckerTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.shas = make_catalog(self.root, [("v0.1.0", LINT_V1, "false"), ("v0.2.0", LINT_V2, "true")])
+        self.catalog = ci_evidence.Catalog(self.root)
+
+    def check(self, api: FakeApi, *extra: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ci_evidence.run([REPO, SHA, *extra], api=api, catalog=self.catalog)
+        return code, out.getvalue(), err.getvalue()
+
+    def row(self, output: str, condition: str) -> str:
+        lines = [line for line in output.splitlines() if line.startswith(condition + " ")]
+        self.assertEqual(len(lines), 1, output)
+        return lines[0]
+
+
+class VersionAndLintTest(CheckerTestCase):
+    def test_before_adoption(self) -> None:
+        # pin が v0.1.0 のまま。採用した版に条件 4 は無く、最新の版ではまだ取り込んでいない。
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.1.0"]), answers="_commit: v0.1.0\n"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("採用した版 (部品の pin): v0.1.0", out)
+        self.assertIn("最新の版 (手元の tag): v0.2.0", out)
+        row = self.row(out, "quality.lint-format 4")
+        self.assertIn("unknown (この版に無い条件)", row)
+        self.assertIn("まだ取り込んでいない", row)
+        self.assertNotIn("pass", row)
+
+    def test_transition_with_record_is_defer(self) -> None:
+        # 移る途中: ci.yml に見送りの 2 行を写し、記録もある。答えにはまだ format_check が無い。
+        api = product_api(ci_yml(self.shas["v0.1.0"], '"false"'), answers="_commit: v0.1.0\n", record=RECORD)
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        row = self.row(out, "quality.lint-format 4")
+        self.assertIn("見送り (#42。合格に数えない)", row)
+        self.assertNotIn("食い違い", out)
+
+    def test_transition_without_record_fails(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.1.0"], "false"), answers="_commit: v0.1.0\n")
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail (記録の無い見送り", self.row(out, "quality.lint-format 4"))
+
+    def test_adopted_and_formatting(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), answers="_commit: v0.2.0\nformat_check: true\n")
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        row = self.row(out, "quality.lint-format 4")
+        self.assertEqual(row.count("pass (整形の検査が走り、check が success)"), 2, row)
+
+    def test_adopted_but_ci_failing(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), conclusion="failure")
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail (整形の検査は走るが", self.row(out, "quality.lint-format 4"))
+
+    def test_record_without_opt_out_is_mismatch(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), record=RECORD)
+        _, out, _ = self.check(api)
+        self.assertIn("食い違い: 記録の file に見送りがある", self.row(out, "quality.lint-format 4"))
+
+    def test_answer_and_ci_mismatch_is_noted(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), answers="_commit: v0.2.0\nformat_check: false\n")
+        _, out, _ = self.check(api)
+        self.assertIn("食い違い: .copier-answers.yml の format_check (false)", out)
+
+    def test_template_and_pin_versions_are_shown_apart(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), answers="_commit: v0.1.0\n")
+        _, out, _ = self.check(api)
+        self.assertIn("template の版 (.copier-answers.yml): v0.1.0", out)
+        self.assertIn("template の版 (v0.1.0) と部品の pin の版 (v0.2.0) が違う", out)
+
+    def test_unknown_pin_is_error(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml("d" * 40)))
+        self.assertEqual(code, 1, out)
+        self.assertIn("に当たる版の tag が無い", out)
+        self.assertIn("error (版が分からない)", self.row(out, "quality.lint-format 4"))
+
+    def test_removed_condition_is_not_in_version(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        shas = make_catalog(root, [("v0.2.0", LINT_V2, "true"), ("v0.3.0", LINT_V3, "true")])
+        api = product_api(ci_yml(shas["v0.2.0"]), remote_tags=["v0.3.0"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci_evidence.run([REPO, SHA], api=api, catalog=ci_evidence.Catalog(root))
+        row = self.row(out.getvalue(), "quality.lint-format 4")
+        self.assertTrue(row.rstrip().endswith("unknown (この版に無い条件)"), row)
+
+    def test_stale_local_tags_are_noted(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), remote_tags=["v0.1.0", "v0.2.0", "v0.3.0"])
+        _, out, _ = self.check(api)
+        self.assertIn("手元の tag が古い (remote は v0.3.0)", out)
+
+    def test_unseen_conditions_are_listed_in_order(self) -> None:
+        _, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"])))
+        names = [line.split("  ")[0] for line in out.splitlines() if line.startswith("quality.lint-format")]
+        self.assertEqual(names, ["quality.lint-format 1〜3", "quality.lint-format 4"])
+        self.assertIn("unknown (見ていない)", self.row(out, "quality.lint-format 1〜3"))
+
+
+class TestingEvidenceTest(CheckerTestCase):
+    def test_zero_tests_fail(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), zip_data=junit_zip(0, 0)))
+        self.assertEqual(code, 1)
+        self.assertIn("fail (test が 0 件)", self.row(out, "testing.ci-test-evidence 3"))
+        self.assertIn("fail (test が 0 件)", self.row(out, "testing.ci-test-evidence 4"))
+
+    def test_all_skipped_fails(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), zip_data=junit_zip(5, 5)))
+        self.assertEqual(code, 1)
+        self.assertIn("pass (5 件)", self.row(out, "testing.ci-test-evidence 3"))
+        self.assertIn("fail (全部 skip (5 件))", self.row(out, "testing.ci-test-evidence 4"))
+
+    def test_other_commit_run_fails(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), run_head=OTHER_SHA))
+        self.assertEqual(code, 1)
+        self.assertIn("fail (run の commit が、見る commit と違う)", self.row(out, "testing.ci-test-evidence 5"))
+
+    def test_no_check_is_unknown(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]))
+        api.json[f"repos/{REPO}/commits/{SHA}/check-runs?check_name=test&filter=latest&per_page=100"] = {
+            "check_runs": []
+        }
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        self.assertIn("unknown (check test が無い)", self.row(out, "testing.ci-test-evidence 1"))
+        self.assertIn("unknown (この commit の run が無い)", self.row(out, "testing.ci-test-evidence 5"))
+        self.assertNotIn("pass", self.row(out, "testing.ci-test-evidence 3"))
+
+    def test_expired_artifact_is_unknown(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), expired=True))
+        self.assertEqual(code, 0, out)
+        self.assertIn("unknown (artifact の保存期間 (14 日) が過ぎた)", self.row(out, "testing.ci-test-evidence 2"))
+        self.assertIn("unknown (test の結果が無い", self.row(out, "testing.ci-test-evidence 3"))
+
+    def test_short_retention_fails(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), retention_days=7))
+        self.assertEqual(code, 1)
+        self.assertIn("fail (artifact が 7.0 日しか残らない)", self.row(out, "testing.ci-test-evidence 2"))
+
+    def test_doctype_is_rejected(self) -> None:
+        bad = junit_zip(1, 0, extra='<!DOCTYPE x [<!ENTITY a "b">]>')
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), zip_data=bad))
+        self.assertEqual(code, 1)
+        self.assertIn("DOCTYPE か ENTITY がある", out)
+        self.assertIn("error (test の結果を読めない)", self.row(out, "testing.ci-test-evidence 3"))
+
+    def test_zip_without_junit_is_error(self) -> None:
+        bad = junit_zip(1, 0, member="other.xml")
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), zip_data=bad))
+        self.assertEqual(code, 1)
+        self.assertIn("artifact に junit.xml が無い", out)
+
+    def test_ambiguous_checks_are_not_passed(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]))
+        run = {"head_sha": SHA, "status": "completed", "conclusion": "success", "check_suite": {"id": 7}}
+        api.json[f"repos/{REPO}/commits/{SHA}/check-runs?check_name=test&filter=latest&per_page=100"] = {
+            "check_runs": [run, dict(run)]
+        }
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 1, out)
+        self.assertIn("check test が 2 個あり", out)
+        self.assertIn("error", self.row(out, "testing.ci-test-evidence 1"))
+
+
+class ParseTest(unittest.TestCase):
+    def test_parse_junit_counts_only(self) -> None:
+        xml = b'<testsuite tests="3" skipped="1" failures="1" errors="0"><testcase name="secret"/></testsuite>'
+        self.assertEqual(
+            ci_evidence.parse_junit(xml), {"tests": 3, "skipped": 1, "failures": 1, "errors": 0}
+        )
+
+    def test_parse_junit_rejects_bad_numbers(self) -> None:
+        with self.assertRaises(ValueError):
+            ci_evidence.parse_junit(b'<testsuite tests="x"/>')
+
+    def test_to_bool(self) -> None:
+        self.assertIs(ci_evidence.to_bool("false"), False)
+        self.assertIs(ci_evidence.to_bool(False), False)
+        self.assertIs(ci_evidence.to_bool("true"), True)
+        self.assertIsNone(ci_evidence.to_bool("yes"))
+
+    def test_bad_format_input_is_noted(self) -> None:
+        product = ci_evidence.read_product(ci_yml("a" * 40, '"yes"'), None, None)
+        self.assertIn("format-check が true か false でない", product.problems[0])
+
+    def test_two_component_steps_are_noted(self) -> None:
+        text = ci_yml("a" * 40) + f"      - uses: kosako/engineering-catalog/actions/python-uv-ci@{'a' * 40}\n"
+        product = ci_evidence.read_product(text, None, None)
+        self.assertIsNone(product.pin)
+        self.assertIn("1 つではない (2 個)", product.problems[0])
+
+    def test_record_without_issue_is_noted(self) -> None:
+        product = ci_evidence.read_product(ci_yml("a" * 40), None, RECORD.replace("    issue: 42\n", ""))
+        self.assertIn("戻す Issue の番号が無い", product.problems[0])
+
+
+class UsageTest(unittest.TestCase):
+    def test_rejects_bad_arguments(self) -> None:
+        for argv in ([], ["-x"], ["not a repo"], [REPO, "abc"], [REPO, SHA, "extra"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ci_evidence.run(argv, api=FakeApi()), 2, argv)
+
+    def test_missing_ci_file_exits_2(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(ci_evidence.run([REPO, SHA], api=FakeApi()), 2)
+        self.assertIn("ci.yml が無い", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

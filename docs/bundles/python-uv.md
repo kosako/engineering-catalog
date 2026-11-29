@@ -32,7 +32,7 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 | quality.lint-format の 4 | 部品が、既定で `uv run ruff format --check` を走らせる。見送るときは、template の質問 `format_check` の答えを false にする (下の「部品の入力の変え方」) |
 | [testing.ci-test-evidence](../requirements/testing.ci-test-evidence.md) の 1、2 | 部品が `uv run pytest` を走らせ、結果を JUnit XML で artifact に残す (14 日、失敗した run でも) |
 | testing.ci-test-evidence の 3 | pytest は、test が 0 件だと終了 code 5 で失敗する (pytest 9.2.0 で確かめた)。CI が落ちる |
-| testing.ci-test-evidence の 4 | pytest は、全部 skip でも成功で終わる (同じく確かめた)。後で作る点検が JUnit XML を読んで見る |
+| testing.ci-test-evidence の 4 | pytest は、全部 skip でも成功で終わる (同じく確かめた)。点検 (`checks/ci-evidence/`) が JUnit XML を読んで見る |
 
 ## 部品の入力
 
