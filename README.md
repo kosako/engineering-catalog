@@ -12,7 +12,7 @@
 - [要求](docs/requirements/): product に求める基準。stack (言語や道具) に依らない言葉で書く。
 - [組み合わせ (bundle)](docs/bundles/): stack ごとに、要求をどの部品で満たすか。
 - 部品: 複数の product の CI で使う composite action (`actions/`)。
-- template (作成中、#7): product の repo に置く file の Copier の template (`templates/`)。
+- template: product の repo に置く file の Copier の template (`templates/`)。入口は root の `copier.yml`。
 
 技術の推奨度と、その技術を選んだときに決まりやすい構造は、後で足します。
 

@@ -35,7 +35,8 @@ jobs:
       - name: Run the self-check
         run: python3 -I -B scripts/self_check.py
 
-  # 部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6)。job の key が check の名前になる。
+  # template python-uv と部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6、#7)。
+  # job の key が check の名前になる。
   python-uv-ci:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -48,6 +49,28 @@ jobs:
           persist-credentials: false
       - name: Place the fixture
         run: cp -R catalog/tests/fixtures/python-uv/. .
+      # template を当てるための uv。版は部品の中の固定と揃える。
+      - name: Set up uv for Copier
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.12.21"
+      # product に当てるときと同じく、Copier の版を固定し、--trust なしで当てる。この run の commit (HEAD) から描く。
+      - name: Apply the template
+        run: uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --overwrite catalog . < /dev/null
+      # template が置いた file が、決めた形になっているかを確かめる。
+      - name: Check the rendered files
+        run: |
+          head="$(git -C catalog rev-parse HEAD)"
+          ci=.github/workflows/ci.yml
+          fail() { echo "::error::$1"; exit 1; }
+          grep -q "kosako/engineering-catalog/actions/python-uv-ci@${head} # " "$ci" || fail "部品の pin が template の commit を指していない"
+          grep -q 'contents: read' "$ci" || fail "権限が contents の read になっていない"
+          grep -q 'persist-credentials: false' "$ci" || fail "checkout が credential を残す"
+          grep -q 'cancel-in-progress: true' "$ci" || fail "古い run を取り消さない"
+          grep -qF 'github.event.pull_request.number || github.run_id' "$ci" || fail "concurrency の group の式が描かれていない"
+          grep -q '^template: python-uv$' .copier-answers.yml || fail "答えの file に template の名前が無い"
+          test -s .github/dependabot.yml || fail "dependabot.yml が無い"
+          test -s ruff-base.toml || fail "ruff-base.toml が無い"
       # 決まりに合わない入力で、部品が止まることを確かめる。入力の確かめの step で止まり、test の結果の file を作らない
       # ので、artifact も作られない (下の本来の呼び出しの artifact とぶつからない)。
       - name: Reject a bad format-check
@@ -81,3 +104,10 @@ jobs:
           f="$RUNNER_TEMP/python-uv-ci/junit.xml"
           test -s "$f" || { echo "::error::test の結果の file が無い: $f"; exit 1; }
           grep -q 'tests="1"' "$f" || { echo "::error::test の数が見本と合わない"; cat "$f"; exit 1; }
+      # 見本の ruff が、template の ruff-base.toml の規則を extend で読んだかを確かめる (1 行 100 字は共通の file にだけある)。
+      - name: Check that ruff reads the shared rules
+        run: |
+          # pipefail の下で grep -q が先に終わると前の command が SIGPIPE で落ちるので、出力を受けてから調べる。
+          settings="$(uv run ruff check --show-settings sample.py)"
+          grep -q '^linter.line_length = 100$' <<< "$settings" \
+            || { echo "::error::ruff が ruff-base.toml の規則を読んでいない"; exit 1; }
