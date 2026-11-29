@@ -1,0 +1,36 @@
+# engineering-catalog 自身の検査。PR と main への push で動く。
+name: self-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# どの step も repo を読むだけなので、token の権限を contents の read に絞る。
+permissions:
+  contents: read
+
+# 同じ PR に新しい push が来たら、古い head の run を取り消す。group は PR の番号なので、PR どうしは
+# 取り消し合わない。main への push は PR の番号を持たず、run ごとに別の group になるので、main の
+# commit はどれも最後まで走る。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # job の key がそのまま check の名前 (self-check) になる。名前を変えるときは、同じ変更で
+  # .github/repo-baseline.json の required_checks も直す。
+  self-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # 外部の action は full SHA で pin し、版を comment に書く。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 後の step は repo の script を走らせるので、token を .git/config に残さない。
+          persist-credentials: false
+      # runner の python3 を使う。標準 library だけで動くので、setup-python は足さない。
+      - name: Test the self-check
+        run: python3 -I -B -m unittest discover -s scripts/tests -v
+      - name: Run the self-check
+        run: python3 -I -B scripts/self_check.py
