@@ -21,6 +21,8 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 
 ## 要求をどう満たすか
 
+部品と template は #6 と #7 で作ります。下の表は、それらが入ったときの満たし方です。
+
 | 要求の条件 | 満たし方 |
 | --- | --- |
 | [ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 1、2、4、5 | template の `ci.yml` が、権限を `contents: read` にし、checkout で credential を残さず、`timeout-minutes` と `concurrency` を持つ |

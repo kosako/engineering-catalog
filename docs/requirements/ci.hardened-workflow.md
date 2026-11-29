@@ -25,11 +25,11 @@ GitHub Actions で CI を動かす repo。
 
 | 条件 | 確かめ方 | 今の状態 |
 | --- | --- | --- |
-| 1 | 組み合わせの template の `ci.yml` が、既定で満たす。product で足した job は review で見る | 部品が満たす |
-| 2 | 組み合わせの template の `ci.yml` が、既定で満たす | 部品が満たす |
+| 1 | 組み合わせの template の `ci.yml` が、既定で満たす。product で足した job は review で見る | 部品で満たす予定 (#7) |
+| 2 | 組み合わせの template の `ci.yml` が、既定で満たす | 部品で満たす予定 (#7) |
 | 3 | review で見る。機械で確かめる仕組みは、engineering-catalog の #4 で決める | まだ無い |
 | 4 | agent-tools の `personal-ci-check` の規則 `timeout-missing` | 今ある検査 |
-| 5 | agent-tools の `personal-ci-check` の規則 `concurrency-missing` | 今ある検査 |
+| 5 | agent-tools の `personal-ci-check` の規則 `concurrency-missing` が、`concurrency` の有無を見る。同じ PR の古い run を取り消す設定 (`cancel-in-progress`) かは、review で見る | 今ある検査 (有無だけ) |
 | 6 | review で見る。agent-tools の `personal-ci-runner` (private な repo の CI を手元で走らせる) は、public な repo には runner を登録しない | まだ無い |
 
 ## 外すとき
