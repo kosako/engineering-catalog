@@ -55,8 +55,9 @@ TEST_CHECK = "test"
 ARTIFACT = "python-uv-ci-junit-test"
 RETENTION = timedelta(days=14)
 RETENTION_SLACK = timedelta(hours=1)
-# artifact が、採った check の回で作られたかを見るときの余裕 (時刻の丸めと、upload の終わりの遅れ)。
-ATTEMPT_SLACK = timedelta(minutes=2)
+# artifact が、採った check の回で作られたかを見るときの、終わりの後の余裕 (upload の終わりの遅れ)。始まる前の余裕は
+# 認めない。やり直しは前の回が終わってから始まるので、前の回の artifact は必ず最新の回の始まりより前に作られる。
+AFTER_COMPLETION_SLACK = timedelta(minutes=2)
 MAX_JSON = 20 * 1024 * 1024
 MAX_ZIP = 20 * 1024 * 1024
 MAX_XML = 20 * 1024 * 1024
@@ -495,7 +496,7 @@ def _made_during(artifact: dict, check: dict) -> bool:
     started, completed = _parse_time(check.get("started_at")), _parse_time(check.get("completed_at"))
     if created is None or started is None or completed is None:
         return False
-    return started - ATTEMPT_SLACK <= created <= completed + ATTEMPT_SLACK
+    return started <= created <= completed + AFTER_COMPLETION_SLACK
 
 
 def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, tuple[str, str]]:
@@ -640,10 +641,11 @@ def build_report(
         adopted = tags[-1] if tags else None
         if adopted is None:
             notes.append(f"部品の pin {product.pin[:7]} に当たる版の tag が無い (版が分からない)")
-    if product.pin is not None and adopted is None:
-        # 版の分からない部品は、入力の扱いも check の意味も分からない。どちらも pass の根拠にしない。
+    if adopted is None:
+        # 採用した版を決められない (pin が無い、SHA でない、tag に当たらない、部品の step を決められない) ときは、部品が
+        # 入力をどう扱うかも、check が何を意味するかも分からない。どちらも pass の根拠にしない。
         product.check_reflects = False
-        product.check_reason = "部品の pin の版が分からない"
+        product.check_reason = product.check_reason or "部品の pin の版が分からない"
     if product.answers_commit and adopted and product.answers_commit != adopted:
         notes.append(f"template の版 ({product.answers_commit}) と部品の pin の版 ({adopted}) が違う (copier update の前など)")
 

@@ -409,6 +409,25 @@ class FindingsTest(CheckerTestCase):
             self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
         self.assertIn("最新の回", self.row(out, "testing.ci-test-evidence 2"))
 
+    def test_pin_that_is_not_a_sha_does_not_pass(self) -> None:
+        text = ci_yml("d" * 40).replace("d" * 40, "main")
+        code, out, _ = self.check(product_api(text))
+        self.assertEqual(code, 1, out)
+        for condition in ("testing.ci-test-evidence 1", "quality.lint-format 4"):
+            self.assertNotIn("pass", self.row(out, condition), out)
+
+    def test_artifact_just_before_attempt_start_does_not_pass(self) -> None:
+        # 採った check は CREATED の 1 分前に始まる。その 30 秒前の artifact は、前の回のもの。
+        api = product_api(ci_yml(self.shas["v0.2.0"]), artifact_created=CREATED - timedelta(seconds=90))
+        _, out, _ = self.check(api)
+        for number in ("2", "3", "4"):
+            self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
+
+    def test_artifact_right_after_completion_is_used(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), artifact_created=CREATED + timedelta(seconds=40))
+        _, out, _ = self.check(api)
+        self.assertIn("pass (2329 件)", self.row(out, "testing.ci-test-evidence 3"))
+
     def test_unknown_pin_does_not_pass_lint4(self) -> None:
         code, out, _ = self.check(product_api(ci_yml("d" * 40, '"true"')))
         self.assertEqual(code, 1, out)

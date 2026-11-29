@@ -44,8 +44,10 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
 証跡は、次のときだけ使います。どれかが欠けると、その証跡を使う条件を `pass` にしません。
 
 - check `test` が終わっていて、その run が見る commit の `.github/workflows/ci.yml` から動いている。
-- artifact が、その run の、最新の回 (採った check が動いていた間) に作られている。やり直す前の回の artifact は使わない。
-- 部品の pin に当たる版の tag がある。版の分からない部品は、入力の扱いも check の意味も分からないので、根拠にしない。
+- artifact が、その run の最新の回 (採った check の始まり以降、終わりの少し後まで) に作られている。やり直す前の回の
+  artifact は使わない。
+- 採用した版を決められる (部品の pin が 40 桁の SHA で、版の tag に当たる)。版の分からない部品は、入力の扱いも check の
+  意味も分からないので、根拠にしない。
 - check `test` の成否を、部品の結果とみなせる。部品が job `test` にあり、job の名前を替えておらず、部品の step と job に
   `if` も `continue-on-error` も無い。
 - 一覧 (check、run、artifact、tag) を最後のページまで読め、数が `total_count` と合う。
