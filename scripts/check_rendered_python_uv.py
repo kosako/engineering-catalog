@@ -47,8 +47,7 @@ def check_ci(ci: object, head: str) -> list[str]:
     errors: list[str] = []
     if not isinstance(ci, dict):
         return ["ci.yml: 中身が mapping でない"]
-    # PyYAML は YAML 1.1 の規則で、key の on を True と読む。
-    on = ci.get("on", ci.get(True))
+    on = ci.get("on")
     if not isinstance(on, dict) or "pull_request" not in on or "push" not in on:
         errors.append("ci.yml: on に pull_request と push が無い")
     if ci.get("permissions") != READ_ONLY:
@@ -223,15 +222,6 @@ def expected_ci(head: str) -> dict:
     }
 
 
-def _normalize(value: object) -> object:
-    # PyYAML は YAML 1.1 の規則で、key の on を True と読むので、名前に戻して比べる。
-    if isinstance(value, dict):
-        return {("on" if key is True else key): _normalize(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_normalize(item) for item in value]
-    return value
-
-
 def _differences(actual: object, expected: object, where: str) -> list[str]:
     """actual と expected の違う所を、key の道筋で返す。"""
     if isinstance(actual, dict) and isinstance(expected, dict):
@@ -261,7 +251,7 @@ def check_ci_snapshot(ci: object, head: str) -> list[str]:
     """template が描いたそのままの ci.yml が、決めた中身と丸ごと同じかを見る。"""
     if not isinstance(ci, dict):
         return []  # check_ci が知らせる
-    return [f"ci.yml (決めた中身と違う): {d}" for d in _differences(_normalize(ci), expected_ci(head), "ci")]
+    return [f"ci.yml (決めた中身と違う): {d}" for d in _differences(ci, expected_ci(head), "ci")]
 
 
 def check_dependabot_snapshot(config: object) -> list[str]:
@@ -270,14 +260,31 @@ def check_dependabot_snapshot(config: object) -> list[str]:
         return []  # check_dependabot が知らせる
     return [
         f"dependabot.yml (決めた中身と違う): {d}"
-        for d in _differences(_normalize(config), EXPECTED_DEPENDABOT, "dependabot")
+        for d in _differences(config, EXPECTED_DEPENDABOT, "dependabot")
     ]
+
+
+class _Loader(yaml.SafeLoader):
+    """YAML 1.2 と同じく、true と false だけを真偽値と読む loader。
+
+    PyYAML の SafeLoader は YAML 1.1 の規則で on、off、yes、no も真偽値と読むので、key の on と true の区別が
+    つかなくなる (GitHub Actions の on を true に替えても見逃す)。key を書かれたとおりに比べるために替える。
+    """
+
+
+_Loader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:bool"]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+_Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
+)
 
 
 def _load(path: Path) -> tuple[object, str | None]:
     try:
         with path.open(encoding="utf-8") as handle:
-            return yaml.safe_load(handle), None
+            return yaml.load(handle, Loader=_Loader), None
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
         return None, f"{path.name}: 読めない: {error}"
 
