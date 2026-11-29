@@ -25,7 +25,8 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 
 | 要求の条件 | 満たし方 |
 | --- | --- |
-| [ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 1、2、4、5 | template の `ci.yml` が、権限を `contents: read` にし、checkout で credential を残さず、`timeout-minutes` と `concurrency` を持つ |
+| [ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 1、2、4 | template の `ci.yml` が、権限を `contents: read` にし、checkout で credential を残さず、`timeout-minutes` を持つ |
+| ci.hardened-workflow の 5 | template の `ci.yml` が、`concurrency` の `group` を PR ごとに分け (PR の番号を使う)、`cancel-in-progress: true` を持つ。同じ PR に新しい push が来ると、古い run が取り消される。main への push は run ごとに別の group にし、取り消さない |
 | ci.hardened-workflow の 3 | template と部品の中の外部の action を、SHA で pin する |
 | [deps.update-automation](../requirements/deps.update-automation.md) の 2〜4 | template の `dependabot.yml` が、`github-actions` と `uv` を見て、cooldown と groups を持つ |
 | [quality.lint-format](../requirements/quality.lint-format.md) の 1、2 | 部品が `uv run ruff check` を走らせる。ruff は repo の `uv.lock` の版で動くので、手元と CI で同じ版になる |
