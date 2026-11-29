@@ -113,6 +113,110 @@ class TrackedFilesTest(unittest.TestCase):
             self.assertEqual(self_check.tracked_files(Path(".")), ["a.json", "d i r/b.json"])
 
 
+REQUIREMENT = """# x.sample
+
+## 目的
+
+見本。
+
+## 満たす条件
+
+1. 1 つ目の条件。
+2. 2 つ目の条件で、
+   続きの行がある。
+3. (外した: v0.3.0) 3 つ目の条件。
+
+## 確かめ方
+
+| 条件 | 確かめ方 |
+| --- | --- |
+| 1 | 見る |
+
+1. この節の番号は数えない。
+"""
+
+
+class RequirementErrorTest(unittest.TestCase):
+    def test_valid_document_passes(self) -> None:
+        self.assertIsNone(self_check.requirement_error(REQUIREMENT))
+        self.assertEqual(self_check.condition_numbers(REQUIREMENT), [1, 2, 3])
+
+    def test_missing_section_fails(self) -> None:
+        text = REQUIREMENT.replace("## 満たす条件", "## 条件")
+        self.assertIn("節が無い", self_check.requirement_error(text))
+        self.assertIsNone(self_check.condition_numbers(text))
+
+    def test_two_sections_fail(self) -> None:
+        text = REQUIREMENT + "\n## 満たす条件\n\n1. もう 1 つ。\n"
+        self.assertIn("節が 2 つある", self_check.requirement_error(text))
+
+    def test_no_numbered_condition_fails(self) -> None:
+        text = "## 満たす条件\n\n- 番号の無い条件\n\n## 確かめ方\n"
+        self.assertIn("番号付きの条件が無い", self_check.requirement_error(text))
+
+    def test_gap_fails(self) -> None:
+        text = REQUIREMENT.replace("3. (外した", "4. (外した")
+        self.assertIn("[1, 2, 4]", self_check.requirement_error(text))
+
+    def test_duplicate_fails(self) -> None:
+        text = REQUIREMENT.replace("2. 2 つ目", "1. 2 つ目")
+        self.assertIn("[1, 1, 3]", self_check.requirement_error(text))
+
+    def test_not_starting_at_one_fails(self) -> None:
+        text = "## 満たす条件\n\n2. 条件\n3. 条件\n"
+        self.assertIn("[2, 3]", self_check.requirement_error(text))
+
+
+class RunRequirementsTest(unittest.TestCase):
+    def _run(self, files: dict[str, str]) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path, text in files.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text, encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = self_check.run_requirements(root, list(files))
+        return code, output.getvalue()
+
+    def test_clean_documents_pass(self) -> None:
+        code, output = self._run(
+            {
+                "docs/requirements/x.sample.md": REQUIREMENT,
+                "docs/requirements/README.md": "見出しの無い README",
+                "docs/requirements/sub/y.md": "見ない (直下でない)",
+                "docs/bundles/z.md": "見ない (要求でない)",
+            }
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("要求の文書 1 件を見た。所見 0 件", output)
+
+    def test_bad_document_fails_with_annotation(self) -> None:
+        code, output = self._run(
+            {
+                "docs/requirements/a.md": REQUIREMENT,
+                "docs/requirements/b.md": REQUIREMENT.replace("2. 2 つ目", "5. 2 つ目"),
+            }
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("::error file=docs/requirements/b.md::", output)
+        self.assertIn("要求の文書 2 件を見た。所見 1 件", output)
+
+    def test_no_document_fails(self) -> None:
+        code, output = self._run({"docs/requirements/README.md": "x"})
+        self.assertEqual(code, 1)
+        self.assertIn("検査する要求の文書が無い", output)
+
+    def test_repository_documents_pass(self) -> None:
+        # この repo の今の要求の文書が、決まりに合っていることも見る。
+        root = Path(__file__).resolve().parents[2]
+        paths = [str(p.relative_to(root)) for p in (root / "docs/requirements").glob("*.md")]
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            code = self_check.run_requirements(root, paths)
+        self.assertEqual(code, 0, output.getvalue())
+        self.assertGreaterEqual(len(paths), 2)
+
+
 class MainTest(unittest.TestCase):
     def test_rejects_arguments(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
@@ -121,6 +225,22 @@ class MainTest(unittest.TestCase):
     def test_git_failure_exits_2(self) -> None:
         with mock.patch.object(self_check, "tracked_files", return_value=None):
             self.assertEqual(self_check.main([]), 2)
+
+    def test_fails_when_only_requirements_fail(self) -> None:
+        with (
+            mock.patch.object(self_check, "tracked_files", return_value=[]),
+            mock.patch.object(self_check, "run", return_value=0),
+            mock.patch.object(self_check, "run_requirements", return_value=1),
+        ):
+            self.assertEqual(self_check.main([]), 1)
+
+    def test_passes_when_both_pass(self) -> None:
+        with (
+            mock.patch.object(self_check, "tracked_files", return_value=[]),
+            mock.patch.object(self_check, "run", return_value=0),
+            mock.patch.object(self_check, "run_requirements", return_value=0),
+        ):
+            self.assertEqual(self_check.main([]), 0)
 
 
 if __name__ == "__main__":

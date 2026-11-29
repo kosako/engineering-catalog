@@ -6,6 +6,9 @@
 - git で追跡している JSON の file を、厳しい JSON として読めること。key の重複と、JSON の仕様に無い
   `NaN`・`Infinity`・`-Infinity` も不正とする。
 - 見た JSON の file が 0 件なら失敗にする (何も見ずに通らないため)。
+- `docs/requirements/` の直下の要求の文書 (README を除く) に「## 満たす条件」の節が 1 つだけあり、節の中の番号付きの
+  list の番号が 1 から欠けずに並ぶこと。点検 (checks/ci-evidence) が、この番号を tag ごとに読むため。見た要求の文書が
+  0 件なら失敗にする。
 
 標準 library だけで動かす。repo の中で `python3 -I -B scripts/self_check.py` として走らせる。
 """
@@ -13,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
@@ -41,6 +45,72 @@ def json_error(text: str) -> str | None:
     except ValueError as error:
         return f"JSON として読めない: {error}"
     return None
+
+
+REQUIREMENTS_DIR = PurePosixPath("docs/requirements")
+CONDITIONS_HEADING = "## 満たす条件"
+_CONDITION = re.compile(r"(\d+)\. ")
+
+
+def condition_numbers(text: str) -> list[int] | None:
+    """「満たす条件」の節の、番号付きの list の番号を順に返す。節が無ければ None。
+
+    番号の行は、行の頭から `1. ` の形で書く。字下げした続きの行や、次の `## ` の見出しより後は数えない。
+    """
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.rstrip() == CONDITIONS_HEADING]
+    if not starts:
+        return None
+    numbers: list[int] = []
+    for line in lines[starts[0] + 1 :]:
+        if line.startswith("## "):
+            break
+        match = _CONDITION.match(line)
+        if match:
+            numbers.append(int(match.group(1)))
+    return numbers
+
+
+def requirement_error(text: str) -> str | None:
+    """要求の文書の「満たす条件」の形が決まりに合わなければ、理由を返す。"""
+    headings = sum(1 for line in text.splitlines() if line.rstrip() == CONDITIONS_HEADING)
+    if headings == 0:
+        return f"「{CONDITIONS_HEADING}」の節が無い"
+    if headings > 1:
+        return f"「{CONDITIONS_HEADING}」の節が {headings} つある"
+    numbers = condition_numbers(text) or []
+    if not numbers:
+        return "「満たす条件」の節に、番号付きの条件が無い"
+    if numbers != list(range(1, len(numbers) + 1)):
+        return f"条件の番号が 1 から欠けずに並んでいない: {numbers} (番号は付け替えず、外した条件も行を残す)"
+    return None
+
+
+def run_requirements(root: Path, paths: list[str]) -> int:
+    """paths のうち要求の文書の形を検査し、所見を出して exit code を返す。"""
+    findings: list[tuple[str, str]] = []
+    documents = 0
+    for path in sorted(paths):
+        posix = PurePosixPath(path)
+        if posix.parent != REQUIREMENTS_DIR or posix.suffix != ".md" or posix.name == "README.md":
+            continue
+        documents += 1
+        try:
+            text = (root / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            findings.append((path, f"file を読めない: {error}"))
+            continue
+        error = requirement_error(text)
+        if error:
+            findings.append((path, error))
+
+    for path, message in findings:
+        print(f"::error file={path}::{message}")
+    if documents == 0:
+        print("::error::検査する要求の文書が無い (0 件)")
+        return 1
+    print(f"self-check: 要求の文書 {documents} 件を見た。所見 {len(findings)} 件")
+    return 1 if findings else 0
 
 
 def run(root: Path, paths: list[str]) -> int:
@@ -95,7 +165,9 @@ def main(argv: list[str]) -> int:
     paths = tracked_files(root)
     if paths is None:
         return 2
-    return run(root, paths)
+    json_code = run(root, paths)
+    requirements_code = run_requirements(root, paths)
+    return 1 if json_code or requirements_code else 0
 
 
 if __name__ == "__main__":
