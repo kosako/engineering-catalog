@@ -1,0 +1,13 @@
+# engineering-catalog の Copier の template の入口。template の中身は templates/<名前>/ に置き、質問 template で
+# 選ぶ (docs/bundles/)。product の repo には、tag を指定して当てる (例: copier copy --vcs-ref v0.1.0)。
+#
+# 任意の command を走らせる機能 (Jinja の拡張、_tasks、_migrations) は使わない。--trust なしで動く。
+_min_copier_version: "9.19.1"
+_subdirectory: "templates/{{ template }}"
+
+template:
+  type: str
+  help: 使う組み合わせ (docs/bundles/ にあるもの)
+  choices:
+    - python-uv
+  default: python-uv

@@ -26,9 +26,9 @@ release が見つかるまでの間を置くこと。
 | 条件 | 確かめ方 | 今の状態 |
 | --- | --- | --- |
 | 1 | review で見る。PR の review の振り分けと pin の検査 (agent-tools) は、Dependabot の PR を前提にしている | まだ無い |
-| 2 | 組み合わせの template の `dependabot.yml` が、既定で満たす。agent-tools の `personal-repo-baseline` は、`dependabot.yml` があることだけを見る | 部品で満たす予定 (#7) |
-| 3 | 組み合わせの template の `dependabot.yml` が、既定で満たす | 部品で満たす予定 (#7) |
-| 4 | 組み合わせの template の `dependabot.yml` が、既定で満たす | 部品で満たす予定 (#7) |
+| 2 | 組み合わせの template の `dependabot.yml` が、既定で満たす。agent-tools の `personal-repo-baseline` は、`dependabot.yml` があることだけを見る | 部品が満たす |
+| 3 | 組み合わせの template の `dependabot.yml` が、既定で満たす | 部品が満たす |
+| 4 | 組み合わせの template の `dependabot.yml` が、既定で満たす | 部品が満たす |
 
 ## 外すとき
 

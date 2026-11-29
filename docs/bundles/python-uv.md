@@ -21,8 +21,6 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 
 ## 要求をどう満たすか
 
-部品は `actions/python-uv-ci/` にあります。template は #7 で作ります。下の表は、template が入ったときの満たし方です。
-
 | 要求の条件 | 満たし方 |
 | --- | --- |
 | [ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 1、2、4 | template の `ci.yml` が、権限を `contents: read` にし、checkout で credential を残さず、`timeout-minutes` を持つ |
@@ -46,6 +44,30 @@ uv の版は入力にせず、部品の中で固定します。全部の repo �
 
 test の結果は `${{ runner.temp }}/python-uv-ci/junit.xml` に書き、artifact `python-uv-ci-junit-<job の名前>` として 14 日
 残します。同じ job を matrix で並べると artifact の名前がぶつかるので、その使い方にはまだ対応していません。
+
+## template の当て方と更新
+
+template は、engineering-catalog の tag を指定して当てます。tag の無い commit から描くと、部品の pin の版の comment が
+版の名前にならず、Dependabot の pin の検査を通りません。Copier の版は固定して使います。
+
+```sh
+# 最初に当てる (template から作っていない repo では、既にある file を上書きするので、差分を PR で見る)
+uvx --from copier==9.19.1 copier copy --vcs-ref v0.1.0 --defaults --overwrite gh:kosako/engineering-catalog .
+
+# 新しい版を当てる (repo で足した変更は残る。ぶつかった所には印が入るので、PR で直す)
+uvx --from copier==9.19.1 copier update --defaults
+```
+
+- template は `--trust` なしで動きます。任意の command を走らせる機能 (Jinja の拡張、`_tasks`、`_migrations`) を使って
+  いないためです。
+- 既にある file がある repo に、`--overwrite` を付けずに当てると、Copier はぶつかりを知らせて何も書かずに止まります。
+- template が置く `ci.yml` の部品の pin は、template の版と同じ commit を指します。Dependabot が先に pin を上げていても、
+  同じ版の `copier update` の結果と同じ行になるので、ぶつかりません (Copier 9.19.1 で確かめた)。
+- template の中の外部の action の pin (例: `actions/checkout`) は、Dependabot が上げません (template の file は `.jinja`
+  で終わるため)。engineering-catalog の版を切るときに、手で上げます。そのときは、この repo の CI が照らす期待値
+  (`scripts/check_rendered_python_uv.py`) も直します。product の側の pin は、product の Dependabot が上げます。
+- template が置く `dependabot.yml` の既定は、`uv` が週 1 回、`github-actions` が月 1 回です。どちらも cooldown は 7 日です。
+  間隔は repo ごとに変えてよいものとします。
 
 ## 最初に 1 回だけすること
 
