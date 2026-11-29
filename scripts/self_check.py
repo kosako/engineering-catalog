@@ -53,25 +53,30 @@ CONDITIONS_HEADING = "## 満たす条件"
 _CONDITION = re.compile(r"([0-9]+)\. ")
 # 数字 (全角も含む) と点 (全角も含む) で始まる行。決まりの形でなければ、番号の行の書き間違いとして止める。
 _NUMBER_LIKE = re.compile(r"[0-9０-９]+[.．]")
-# code block の囲み (``` か ~~~)。囲みの中の見出しや番号は数えない。
-_FENCE = re.compile(r" {0,3}(```|~~~)")
+# code block の囲み (3 文字以上の ` か ~)。囲みの中の見出しや番号は数えない。CommonMark と同じく、開いた囲みは、
+# 同じ記号で長さが同じ以上、後ろに空白しか無い行でだけ閉じる。
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _outside_code(lines: list[str]) -> list[tuple[int, str]]:
     """code block の外の行だけを、(行の位置, 行) で返す。"""
     outside: list[tuple[int, str]] = []
-    fence: str | None = None
+    fence: tuple[str, int] | None = None  # 開いた囲みの記号と長さ
     for index, line in enumerate(lines):
         match = _FENCE.match(line)
-        if match:
-            if fence is None:
-                fence = match.group(1)
-                continue
-            if match.group(1) == fence:
-                fence = None
-                continue
         if fence is None:
+            if match:
+                fence = (match.group(1)[0], len(match.group(1)))
+                continue
             outside.append((index, line))
+            continue
+        if (
+            match
+            and match.group(1)[0] == fence[0]
+            and len(match.group(1)) >= fence[1]
+            and not match.group(2).strip()
+        ):
+            fence = None
     return outside
 
 

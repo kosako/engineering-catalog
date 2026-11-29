@@ -186,6 +186,24 @@ class RequirementErrorTest(unittest.TestCase):
         self.assertIsNone(self_check.requirement_error(text))
         self.assertEqual(self_check.condition_numbers(text), [1, 2])
 
+    def test_longer_fence_is_not_closed_by_shorter_one(self) -> None:
+        # 4 文字の囲みは、中の 3 文字の行では閉じない。
+        text = "## 満たす条件\n\n1. 条件\n\n````markdown\n```\n2. 例\n```\n````\n"
+        self.assertEqual(self_check.condition_numbers(text), [1])
+        self.assertIsNone(self_check.requirement_error(text))
+
+    def test_fence_closes_with_longer_same_marker(self) -> None:
+        text = "## 満たす条件\n\n```\n5. 例\n`````\n1. 条件\n"
+        self.assertEqual(self_check.condition_numbers(text), [1])
+
+    def test_fence_is_not_closed_by_other_marker(self) -> None:
+        text = "## 満たす条件\n\n1. 条件\n~~~\n```\n2. 例\n~~~\n"
+        self.assertEqual(self_check.condition_numbers(text), [1])
+
+    def test_fence_is_not_closed_by_line_with_text(self) -> None:
+        text = "## 満たす条件\n\n1. 条件\n```\n``` text\n2. 例\n```\n"
+        self.assertEqual(self_check.condition_numbers(text), [1])
+
     def test_full_width_number_fails(self) -> None:
         text = "## 満たす条件\n\n１. 条件\n"
         self.assertIn("番号の行の形が違う", self_check.requirement_error(text))
