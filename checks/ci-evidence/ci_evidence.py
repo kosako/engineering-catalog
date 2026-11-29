@@ -10,7 +10,7 @@ usage: ci_evidence.py <owner/repo> [<commit の 40 桁の SHA>] [--json]
 - 見る条件は、testing.ci-test-evidence の 1〜5 と、quality.lint-format の 4 (整形の検査) だけ。ほかの条件は「見ていない」
   と出す。
 - 判定は pass / fail / unknown / error。見送り、この版に無い、まだ取り込んでいない、見ていない、は unknown の理由として
-  出す。どれも合格には数えない。
+  出す。どれも合格には数えない。証跡や記録を確かめられないときも、pass にしない。
 
 exit code: 0 = fail と error が無い / 1 = fail か error がある / 2 = 使い方の誤り、基になる情報を読めない。
 
@@ -26,11 +26,14 @@ import json
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
+import tempfile
+import threading
+import urllib.parse
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from xml.parsers import expat
 
 import yaml
 
@@ -51,8 +54,12 @@ TEST_CHECK = "test"
 ARTIFACT = "python-uv-ci-junit-test"
 RETENTION = timedelta(days=14)
 RETENTION_SLACK = timedelta(hours=1)
+MAX_JSON = 20 * 1024 * 1024
 MAX_ZIP = 20 * 1024 * 1024
 MAX_XML = 20 * 1024 * 1024
+TIMEOUT_SECONDS = 120
+PAGE_SIZE = 100
+MAX_PAGES = 20
 
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -67,44 +74,99 @@ PASS, FAIL, UNKNOWN, ERROR = "pass", "fail", "unknown", "error"
 
 
 class ApiError(Exception):
-    """GitHub の API を読めなかった。"""
+    """GitHub の API や手元の clone を読めなかった。"""
 
 
 class NotFound(ApiError):
     """GitHub の API が 404 を返した。"""
 
 
-class GhApi:
-    """gh の今の認証で、GitHub の API を GET だけで読む。"""
-
-    def _run(self, path: str) -> bytes:
+def read_limited(command: list[str], limit: int, timeout: float = TIMEOUT_SECONDS) -> bytes:
+    """command の標準出力を、受け取りながら limit byte までで読む。超えたら止めて ApiError にする。"""
+    with tempfile.TemporaryFile() as errors:
         try:
-            done = subprocess.run(
-                ["gh", "api", "--method", "GET", "-H", "Accept: application/vnd.github+json", path],
-                capture_output=True,
-                timeout=120,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise ApiError(f"gh を動かせない: {error}") from error
-        if done.returncode != 0:
-            message = done.stderr.decode("utf-8", "replace").strip().splitlines()
-            first = message[0] if message else f"exit {done.returncode}"
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
+        except OSError as error:
+            raise ApiError(f"{command[0]} を動かせない: {error}") from error
+        timer = threading.Timer(timeout, process.kill)
+        timer.start()
+        chunks: list[bytes] = []
+        total = 0
+        too_big = False
+        try:
+            assert process.stdout is not None
+            while True:
+                chunk = process.stdout.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    too_big = True
+                    process.kill()
+                    break
+                chunks.append(chunk)
+        finally:
+            if process.stdout is not None:
+                process.stdout.close()
+            code = process.wait()
+            timed_out = not timer.is_alive() and not too_big and code != 0
+            timer.cancel()
+        if too_big:
+            raise ApiError(f"応答が大きすぎる ({limit} byte を超えた)")
+        if code != 0:
+            if timed_out:
+                raise ApiError(f"{timeout} 秒の内に終わらない")
+            errors.seek(0)
+            lines = errors.read(4096).decode("utf-8", "replace").strip().splitlines()
+            first = lines[0] if lines else f"exit {code}"
             if "HTTP 404" in first or "Not Found" in first:
                 raise NotFound(first)
             raise ApiError(first)
-        return done.stdout
+        return b"".join(chunks)
+
+
+class GhApi:
+    """gh の今の認証で、GitHub の API を GET だけで読む。"""
+
+    def _command(self, path: str) -> list[str]:
+        return ["gh", "api", "--method", "GET", "-H", "Accept: application/vnd.github+json", path]
 
     def get_json(self, path: str) -> object:
         try:
-            return json.loads(self._run(path))
+            return json.loads(read_limited(self._command(path), MAX_JSON))
         except json.JSONDecodeError as error:
             raise ApiError(f"JSON として読めない: {error}") from error
 
     def get_bytes(self, path: str, limit: int) -> bytes:
-        data = self._run(path)
-        if len(data) > limit:
-            raise ApiError(f"大きすぎる ({len(data)} byte)")
-        return data
+        return read_limited(self._command(path), limit)
+
+
+def get_all(api: GhApi, path: str, key: str | None) -> list:
+    """一覧の API を、最後のページまで読む。key は一覧の入る key (応答が list そのものなら None)。
+
+    ページが MAX_PAGES を超えるとき、または total_count と読んだ数が合わないときは、判定を確定しないよう ApiError にする。
+    """
+    items: list = []
+    total = None
+    separator = "&" if "?" in path else "?"
+    for page in range(1, MAX_PAGES + 1):
+        data = api.get_json(f"{path}{separator}per_page={PAGE_SIZE}&page={page}")
+        if key is None:
+            chunk = data
+        else:
+            chunk = data.get(key) if isinstance(data, dict) else None
+            count = data.get("total_count") if isinstance(data, dict) else None
+            total = count if isinstance(count, int) else total
+        if not isinstance(chunk, list):
+            raise ApiError(f"一覧の形が違う: {path}")
+        items.extend(chunk)
+        if len(chunk) < PAGE_SIZE:
+            break
+    else:
+        raise ApiError(f"一覧が {MAX_PAGES} ページを超え、読みきれない: {path}")
+    if total is not None and len(items) != total:
+        raise ApiError(f"一覧の数が合わない ({len(items)} 件、total_count は {total} 件): {path}")
+    return items
 
 
 class Catalog:
@@ -175,7 +237,7 @@ def version_key(tag: str) -> tuple[int, int, int]:
 
 
 def to_bool(value: object) -> bool | None:
-    """部品の入力の true / false を読む ("true" と true のどちらも)。ほかは None。"""
+    """部品の入力の true / false を読む ("true" と true のどちらも)。ほかは (式を含めて) None。"""
     if value is True or value == "true":
         return True
     if value is False or value == "false":
@@ -188,11 +250,14 @@ class Product:
     """product の commit の file から読んだこと。"""
 
     pin: str | None = None
-    format_input: bool | None = None  # 部品の step の with: format-check (書いていなければ None)
-    format_input_raw: object = None
+    format_set: bool = False  # 部品の step に with: format-check を書いているか
+    format_input: bool | None = None  # 書いた値。true か false で読めなければ None (式など)
+    check_reflects: bool = False  # check test の成否を、部品の結果とみなせるか
+    check_reason: str = ""  # みなせない理由
     answers_commit: str | None = None
     answers_format: bool | None = None  # .copier-answers.yml の format_check (無ければ None)
     defers: dict[tuple[str, int], dict] = field(default_factory=dict)
+    record_error: bool = False  # 記録の file を読めないか、形が違う
     problems: list[str] = field(default_factory=list)
 
 
@@ -204,29 +269,49 @@ def load_yaml(text: str, where: str, problems: list[str]) -> object:
         return None
 
 
+def _check_reflects(job_key: str, job: dict, step: dict) -> str:
+    """check test の成否を部品の結果とみなせないなら、理由を返す (みなせるなら空)。"""
+    if job_key != TEST_CHECK:
+        return f"部品が job {TEST_CHECK} に無い (job {job_key})"
+    if "name" in job and job["name"] != TEST_CHECK:
+        return f"job {TEST_CHECK} の名前を替えている"
+    for where, mapping in (("job", job), ("部品の step", step)):
+        for key in ("if", "continue-on-error"):
+            if key in mapping:
+                return f"{where}に {key} がある"
+    return ""
+
+
 def read_product(ci_text: str, answers_text: str | None, record_text: str | None) -> Product:
     product = Product()
     ci = load_yaml(ci_text, "ci.yml", product.problems)
-    steps = []
+    found: list[tuple[str, dict, dict]] = []
     jobs = ci.get("jobs") if isinstance(ci, dict) else None
-    for job in (jobs or {}).values() if isinstance(jobs, dict) else []:
-        for step in job.get("steps") or [] if isinstance(job, dict) else []:
+    for job_key, job in (jobs or {}).items() if isinstance(jobs, dict) else []:
+        steps = job.get("steps") if isinstance(job, dict) else None
+        for step in steps if isinstance(steps, list) else []:
             if isinstance(step, dict) and isinstance(step.get("uses"), str) and step["uses"].startswith(COMPONENT):
-                steps.append(step)
-    if len(steps) != 1:
-        product.problems.append(f"ci.yml: 部品 python-uv-ci を呼ぶ step が 1 つではない ({len(steps)} 個)")
+                found.append((str(job_key), job, step))
+    if len(found) != 1:
+        product.problems.append(f"ci.yml: 部品 python-uv-ci を呼ぶ step が 1 つではない ({len(found)} 個)")
+        product.check_reason = "部品の step を 1 つに決められない"
     else:
-        ref = steps[0]["uses"][len(COMPONENT) :]
+        job_key, job, step = found[0]
+        ref = step["uses"][len(COMPONENT) :]
         if FULL_SHA.fullmatch(ref):
             product.pin = ref
         else:
             product.problems.append(f"ci.yml: 部品の pin が 40 桁の SHA でない: {ref}")
-        inputs = steps[0].get("with")
+        inputs = step.get("with")
         if isinstance(inputs, dict) and "format-check" in inputs:
-            product.format_input_raw = inputs["format-check"]
+            product.format_set = True
             product.format_input = to_bool(inputs["format-check"])
             if product.format_input is None:
-                product.problems.append(f"ci.yml: 部品の入力 format-check が true か false でない: {inputs['format-check']!r}")
+                product.problems.append(
+                    f"ci.yml: 部品の入力 format-check が true か false でない (式は読まない): {inputs['format-check']!r}"
+                )
+        product.check_reason = _check_reflects(job_key, job, step)
+        product.check_reflects = not product.check_reason
     if answers_text is not None:
         answers = load_yaml(answers_text, ".copier-answers.yml", product.problems)
         if isinstance(answers, dict):
@@ -235,34 +320,46 @@ def read_product(ci_text: str, answers_text: str | None, record_text: str | None
             fmt = answers.get("format_check")
             product.answers_format = fmt if isinstance(fmt, bool) else None
     if record_text is not None:
-        record = load_yaml(record_text, RECORD, product.problems)
-        exceptions = record.get("exceptions") if isinstance(record, dict) else None
-        if not isinstance(record, dict) or record.get("schema_version") != 1 or not isinstance(exceptions, list):
-            product.problems.append(f"{RECORD}: schema_version が 1 で exceptions の一覧を持つ形でない")
-            exceptions = []
-        for item in exceptions:
-            if not isinstance(item, dict):
-                product.problems.append(f"{RECORD}: exceptions の項目が mapping でない")
-                continue
-            key = (item.get("requirement"), item.get("condition"))
-            if item.get("decision") != "defer" or not isinstance(key[0], str) or not isinstance(key[1], int):
-                product.problems.append(f"{RECORD}: 読めない項目 (requirement、condition、decision: defer が要る): {key}")
-                continue
-            if not isinstance(item.get("issue"), int):
-                product.problems.append(f"{RECORD}: {key[0]} {key[1]} の見送りに、戻す Issue の番号が無い")
-            product.defers[(key[0], key[1])] = item
+        _read_record(record_text, product)
     return product
+
+
+def _read_record(record_text: str, product: Product) -> None:
+    """記録の file を読む。読めないか形が違えば、record_error を立てる (見送りの有無を確定しない)。"""
+    problems: list[str] = []
+    record = load_yaml(record_text, RECORD, problems)
+    exceptions = record.get("exceptions") if isinstance(record, dict) else None
+    if not isinstance(record, dict) or record.get("schema_version") != 1 or not isinstance(exceptions, list):
+        problems.append(f"{RECORD}: schema_version が 1 で exceptions の一覧を持つ形でない")
+        exceptions = []
+    for item in exceptions:
+        if not isinstance(item, dict):
+            problems.append(f"{RECORD}: exceptions の項目が mapping でない")
+            continue
+        key = (item.get("requirement"), item.get("condition"))
+        valid_key = isinstance(key[0], str) and isinstance(key[1], int) and not isinstance(key[1], bool)
+        if item.get("decision") != "defer" or not valid_key:
+            problems.append(f"{RECORD}: 読めない項目 (requirement、condition、decision: defer が要る): {key}")
+            continue
+        if not isinstance(item.get("issue"), int) or isinstance(item.get("issue"), bool):
+            problems.append(f"{RECORD}: {key[0]} {key[1]} の見送りに、戻す Issue の番号が無い")
+            continue
+        product.defers[(key[0], key[1])] = item
+    if problems:
+        product.record_error = True
+        product.problems.extend(problems)
 
 
 @dataclass
 class Evidence:
     """見る commit の CI の証跡。"""
 
-    check: str | None = None  # check test の conclusion。check が無ければ None
-    check_count: int = 0
+    check_status: str | None = None  # check test の status。check が無ければ None
+    check_conclusion: str | None = None
     run_id: int | None = None
     run_head: str | None = None
     artifact: dict | None = None
+    usable: bool = False  # artifact を、見る commit の終わった run の証跡として使えるか
     junit: dict | None = None
     problems: list[str] = field(default_factory=list)
 
@@ -285,64 +382,89 @@ def read_junit_zip(data: bytes) -> bytes:
 
 
 def parse_junit(data: bytes) -> dict[str, int]:
-    """JUnit XML から、test、skip、失敗、error の数だけを読む (test の名前や message は読まない)。"""
-    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
-        raise ValueError("junit.xml に DOCTYPE か ENTITY がある (読まない)")
-    try:
-        root = ET.fromstring(data)
-    except ET.ParseError as error:
-        raise ValueError(f"junit.xml を XML として読めない: {error}") from error
-    if root.tag == "testsuite":
-        suites = [root]
-    elif root.tag == "testsuites":
-        suites = root.findall("testsuite")
-    else:
-        raise ValueError(f"junit.xml の root が testsuites でも testsuite でもない: {root.tag}")
+    """JUnit XML から、test、skip、失敗、error の数だけを読む (test の名前や message は読まない)。
+
+    expat で読み、DOCTYPE と ENTITY の宣言は、文字の符号化 (UTF-8 か UTF-16 か) に関わらず handler で拒む。
+    """
+    parser = expat.ParserCreate()
     totals = {"tests": 0, "skipped": 0, "failures": 0, "errors": 0}
-    for suite in suites:
-        for name in totals:
-            value = suite.get(name, "0")
-            if not value.isdigit():
-                raise ValueError(f"junit.xml の {name} が数でない: {value!r}")
-            totals[name] += int(value)
+    stack: list[str] = []
+
+    def reject(*_: object) -> None:
+        raise ValueError("junit.xml に DOCTYPE か ENTITY がある (読まない)")
+
+    def start(name: str, attrs: dict[str, str]) -> None:
+        depth = len(stack)
+        stack.append(name)
+        if depth == 0 and name not in ("testsuites", "testsuite"):
+            raise ValueError(f"junit.xml の root が testsuites でも testsuite でもない: {name}")
+        if (depth == 0 and name == "testsuite") or (depth == 1 and stack[0] == "testsuites" and name == "testsuite"):
+            for key in totals:
+                value = attrs.get(key, "0")
+                if not value.isdigit():
+                    raise ValueError(f"junit.xml の {key} が数でない: {value!r}")
+                totals[key] += int(value)
+
+    def end(_: str) -> None:
+        stack.pop()
+
+    parser.StartDoctypeDeclHandler = reject
+    parser.EntityDeclHandler = reject
+    parser.UnparsedEntityDeclHandler = reject
+    parser.ExternalEntityRefHandler = reject
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    try:
+        parser.Parse(data, True)
+    except expat.ExpatError as error:
+        raise ValueError(f"junit.xml を XML として読めない: {error}") from error
     return totals
 
 
 def collect_evidence(api: GhApi, repo: str, sha: str) -> Evidence:
     evidence = Evidence()
     try:
-        runs = api.get_json(f"repos/{repo}/commits/{sha}/check-runs?check_name={TEST_CHECK}&filter=latest&per_page=100")
-        checks = runs.get("check_runs") if isinstance(runs, dict) else None
-        checks = [c for c in checks or [] if isinstance(c, dict) and c.get("head_sha") == sha]
-        evidence.check_count = len(checks)
+        checks = get_all(api, f"repos/{repo}/commits/{sha}/check-runs?check_name={TEST_CHECK}&filter=latest", "check_runs")
+        checks = [c for c in checks if isinstance(c, dict) and c.get("head_sha") == sha]
         if len(checks) != 1:
             if len(checks) > 1:
                 evidence.problems.append(f"check {TEST_CHECK} が {len(checks)} 個あり、決めきれない")
             return evidence
         check = checks[0]
-        evidence.check = check.get("conclusion") if check.get("status") == "completed" else check.get("status")
+        evidence.check_status = check.get("status")
+        evidence.check_conclusion = check.get("conclusion")
         suite = (check.get("check_suite") or {}).get("id")
-        listed = api.get_json(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100")
-        runs_list = listed.get("workflow_runs") if isinstance(listed, dict) else None
-        matched = [r for r in runs_list or [] if isinstance(r, dict) and r.get("check_suite_id") == suite]
+        runs = get_all(api, f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs")
+        matched = [r for r in runs if isinstance(r, dict) and r.get("check_suite_id") == suite]
         if len(matched) != 1:
             evidence.problems.append(f"check {TEST_CHECK} の run を決めきれない ({len(matched)} 個)")
             return evidence
         run = matched[0]
         evidence.run_id = run.get("id")
         evidence.run_head = run.get("head_sha")
-        listed = api.get_json(f"repos/{repo}/actions/runs/{evidence.run_id}/artifacts?per_page=100")
-        artifacts = listed.get("artifacts") if isinstance(listed, dict) else None
-        named = [a for a in artifacts or [] if isinstance(a, dict) and a.get("name") == ARTIFACT]
+        artifacts = get_all(api, f"repos/{repo}/actions/runs/{evidence.run_id}/artifacts", "artifacts")
+        named = [a for a in artifacts if isinstance(a, dict) and a.get("name") == ARTIFACT]
         if len(named) > 1:
             evidence.problems.append(f"artifact {ARTIFACT} が {len(named)} 個あり、決めきれない")
             return evidence
         if not named:
             return evidence
-        evidence.artifact = named[0]
-        if named[0].get("expired"):
+        artifact = named[0]
+        evidence.artifact = artifact
+        workflow_run = artifact.get("workflow_run") or {}
+        evidence.usable = (
+            evidence.check_status == "completed"
+            and evidence.run_head == sha
+            and workflow_run.get("head_sha") == sha
+            and workflow_run.get("id") == evidence.run_id
+        )
+        if not evidence.usable or artifact.get("expired"):
             return evidence
-        data = api.get_bytes(f"repos/{repo}/actions/artifacts/{named[0].get('id')}/zip", MAX_ZIP)
+        size = artifact.get("size_in_bytes")
+        if not isinstance(size, int) or size > MAX_ZIP:
+            evidence.problems.append(f"artifact の大きさが分からないか、上限 ({MAX_ZIP} byte) を超える: {size!r}")
+            return evidence
+        data = api.get_bytes(f"repos/{repo}/actions/artifacts/{artifact.get('id')}/zip", MAX_ZIP)
         evidence.junit = parse_junit(read_junit_zip(data))
     except NotFound as error:
         evidence.problems.append(f"GitHub の API で見つからない: {error}")
@@ -360,25 +482,35 @@ def _parse_time(value: object) -> datetime | None:
         return None
 
 
-def judge_testing(evidence: Evidence, sha: str) -> dict[int, tuple[str, str]]:
+def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, tuple[str, str]]:
     """testing.ci-test-evidence の 1〜5 を判定する。どの版でも同じ証跡を使う。"""
     broken = bool(evidence.problems)
     result: dict[int, tuple[str, str]] = {}
-    if evidence.check is None:
+    if evidence.check_status is None:
         result[1] = (ERROR, "check を読めない") if broken else (UNKNOWN, f"check {TEST_CHECK} が無い")
-    elif evidence.check == "success":
+    elif evidence.check_status != "completed":
+        result[1] = (UNKNOWN, f"check {TEST_CHECK} が終わっていない ({evidence.check_status})")
+    elif not product.check_reflects:
+        result[1] = (UNKNOWN, f"check {TEST_CHECK} の成否を、部品の結果とみなせない ({product.check_reason})")
+    elif evidence.check_conclusion == "success":
         result[1] = (PASS, f"check {TEST_CHECK} が success")
-    elif evidence.check in ("failure", "timed_out"):
-        result[1] = (FAIL, f"check {TEST_CHECK} が {evidence.check}")
+    elif evidence.check_conclusion in ("failure", "timed_out"):
+        result[1] = (FAIL, f"check {TEST_CHECK} が {evidence.check_conclusion}")
     else:
-        result[1] = (UNKNOWN, f"check {TEST_CHECK} が {evidence.check}")
+        result[1] = (UNKNOWN, f"check {TEST_CHECK} が {evidence.check_conclusion}")
 
     artifact = evidence.artifact
     if artifact is None:
-        if broken or evidence.run_id is None:
-            result[2] = (ERROR if broken else UNKNOWN, "run の artifact を読めない")
+        if broken:
+            result[2] = (ERROR, "run の artifact を読めない")
+        elif evidence.run_id is None:
+            result[2] = (UNKNOWN, "この commit の run が無い")
+        elif evidence.check_status != "completed":
+            result[2] = (UNKNOWN, "run が終わっていない")
         else:
             result[2] = (FAIL, f"run に artifact {ARTIFACT} が無い")
+    elif not evidence.usable:
+        result[2] = (UNKNOWN, "見る commit の、終わった run の artifact でない (証跡に使わない)")
     elif artifact.get("expired"):
         result[2] = (UNKNOWN, "artifact の保存期間 (14 日) が過ぎた")
     else:
@@ -392,9 +524,14 @@ def judge_testing(evidence: Evidence, sha: str) -> dict[int, tuple[str, str]]:
 
     junit = evidence.junit
     if junit is None:
-        reason = "test の結果を読めない" if broken else "test の結果が無い (artifact が無いか、期限が過ぎた)"
-        result[3] = (ERROR if broken else UNKNOWN, reason)
-        result[4] = (ERROR if broken else UNKNOWN, reason)
+        if broken:
+            reason = (ERROR, "test の結果を読めない")
+        elif artifact is not None and not evidence.usable:
+            reason = (UNKNOWN, "見る commit の、終わった run の test の結果が無い")
+        else:
+            reason = (UNKNOWN, "test の結果が無い (artifact が無いか、期限が過ぎた)")
+        result[3] = reason
+        result[4] = reason
     else:
         tests, skipped = junit["tests"], junit["skipped"]
         result[3] = (PASS, f"{tests} 件") if tests >= 1 else (FAIL, "test が 0 件")
@@ -408,13 +545,11 @@ def judge_testing(evidence: Evidence, sha: str) -> dict[int, tuple[str, str]]:
     if evidence.run_id is None:
         result[5] = (ERROR, "run を読めない") if broken else (UNKNOWN, "この commit の run が無い")
     else:
-        heads = {evidence.run_head}
+        same = evidence.run_head == sha
         if artifact is not None:
-            heads.add((artifact.get("workflow_run") or {}).get("head_sha"))
-        if heads == {sha}:
-            result[5] = (PASS, "同じ commit の run")
-        else:
-            result[5] = (FAIL, "run の commit が、見る commit と違う")
+            workflow_run = artifact.get("workflow_run") or {}
+            same = same and workflow_run.get("head_sha") == sha and workflow_run.get("id") == evidence.run_id
+        result[5] = (PASS, "同じ commit の run") if same else (FAIL, "run の commit が、見る commit と違う")
     return result
 
 
@@ -423,20 +558,23 @@ def judge_lint4(
     runs_format: bool | None,
     explicit_false: bool,
     defer: dict | None,
+    record_error: bool,
     check: tuple[str, str],
 ) -> tuple[str, str]:
     """quality.lint-format の 4 (整形の検査) を、1 つの版の基準で判定する。
 
-    runs_format は、CI の部品が整形の検査を走らせるか (ci.yml の部品の入力、無ければ pin の版の部品の既定)。
+    runs_format は、CI の部品が整形の検査を走らせるか (ci.yml の部品の入力、書いていなければ pin の版の部品の既定)。
+    読めなければ None。check は testing.ci-test-evidence 1 の判定 (check test の成否を部品の結果とみなせるかを含む)。
     """
     if not has_condition:
         return (UNKNOWN, "この版に無い条件")
+    if record_error:
+        return (ERROR, "記録の file を読めない (見送りの有無を確定できない)")
     if runs_format is None:
         return (ERROR, "整形の検査を走らせるかを読めない")
     if defer is not None:
         if not runs_format:
-            issue = defer.get("issue")
-            return (UNKNOWN, f"見送り (#{issue}。合格に数えない)" if issue is not None else "見送り (合格に数えない)")
+            return (UNKNOWN, f"見送り (#{defer.get('issue')}。合格に数えない)")
         return (UNKNOWN, "食い違い: 記録の file に見送りがあるが、整形の検査は走っている")
     if not runs_format:
         if explicit_false:
@@ -447,7 +585,7 @@ def judge_lint4(
         return (PASS, "整形の検査が走り、check が success")
     if state == FAIL:
         return (FAIL, f"整形の検査は走るが、{reason}")
-    return (UNKNOWN, f"整形の検査は走るが、{reason}")
+    return (state if state == ERROR else UNKNOWN, f"整形の検査は走るが、{reason}")
 
 
 @dataclass
@@ -487,15 +625,17 @@ def build_report(
     if product.answers_commit and adopted and product.answers_commit != adopted:
         notes.append(f"template の版 ({product.answers_commit}) と部品の pin の版 ({adopted}) が違う (copier update の前など)")
 
-    default = catalog.component_default(adopted) if adopted else None
-    runs_format = product.format_input if product.format_input is not None else default
+    if product.format_set:
+        runs_format = product.format_input  # 式などで読めなければ None (既定に戻さない)
+    else:
+        runs_format = catalog.component_default(adopted) if adopted else None
     if product.answers_format is not None and runs_format is not None and product.answers_format != runs_format:
         notes.append(
             f"食い違い: .copier-answers.yml の format_check ({str(product.answers_format).lower()}) と、"
             f"ci.yml で整形の検査を走らせるか ({str(runs_format).lower()}) が違う"
         )
 
-    testing = judge_testing(evidence, sha)
+    testing = judge_testing(evidence, sha, product)
     bases = {"adopted": catalog.conditions(adopted) if adopted else None, "latest": catalog.conditions(latest)}
     names = sorted(set(bases["latest"]) | set(bases["adopted"] or {}))
     rows = []
@@ -525,6 +665,7 @@ def build_report(
                             runs_format if product.pin else None,
                             product.format_input is False,
                             product.defers.get((name, number)),
+                            product.record_error,
                             testing[1],
                         )
                     )
@@ -615,10 +756,10 @@ def read_file(api: GhApi, repo: str, sha: str, path: str) -> str | None:
 
 def remote_latest(api: GhApi) -> str | None:
     try:
-        tags = api.get_json(f"repos/{CATALOG_REPO}/tags?per_page=100")
+        tags = get_all(api, f"repos/{CATALOG_REPO}/tags", None)
     except ApiError:
         return None
-    names = [t.get("name") for t in tags if isinstance(t, dict)] if isinstance(tags, list) else []
+    names = [t.get("name") for t in tags if isinstance(t, dict)]
     versions = sorted((n for n in names if isinstance(n, str) and VERSION.fullmatch(n)), key=version_key)
     return versions[-1] if versions else None
 
@@ -641,7 +782,9 @@ def run(argv: list[str], api: GhApi | None = None, catalog: Catalog | None = Non
         else:
             info = api.get_json(f"repos/{repo}")
             branch = info.get("default_branch") if isinstance(info, dict) else None
-            head = api.get_json(f"repos/{repo}/commits/{branch}") if isinstance(branch, str) else None
+            if not isinstance(branch, str) or not branch:
+                raise ApiError("default branch を読めない")
+            head = api.get_json(f"repos/{repo}/commits/{urllib.parse.quote(branch, safe='')}")
             sha = head.get("sha") if isinstance(head, dict) else None
             if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha):
                 raise ApiError("default branch の commit を読めない")

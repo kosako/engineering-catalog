@@ -41,9 +41,18 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
 
 ほかの条件は「見ていない」と出します。合格には数えません。
 
+証跡は、次のときだけ使います。どれかが欠けると、その証跡を使う条件を `pass` にしません。
+
+- check `test` が終わっていて、その run と artifact が、見る commit のものである。
+- check `test` の成否を、部品の結果とみなせる。部品が job `test` にあり、job の名前を替えておらず、部品の step と job に
+  `if` も `continue-on-error` も無い。
+- 一覧 (check、run、artifact、tag) を最後のページまで読め、数が `total_count` と合う。
+
 quality.lint-format 4 は、次のように決めます。
 
 - その版に条件 4 が無い: `unknown` (この版に無い条件)。
+- 記録の file を読めないか、形が違う (見送りに戻す Issue が無い場合を含む): `error`。
+- `format-check` が true か false でない (式を書いた場合を含む): `error`。部品の既定には戻しません。
 - 記録の file に見送りがあり、整形の検査が走っていない: `unknown` (見送り。合格に数えない)。
 - 記録の file に見送りがあるのに、整形の検査が走っている: `unknown` (食い違い)。
 - 記録が無く、`ci.yml` で `format-check` を false にしている: `fail` (記録の無い見送り)。
@@ -64,8 +73,9 @@ exit code は、0 が fail と error の無いとき、1 が fail か error の�
 
 - 結果 (評価) は端末に出すだけで、file に残しません。Issue、PR、commit のような public な所にも貼りません。評価には、守りの
   抜けが含まれうるためです。
-- JUnit XML は、zip の中の `junit.xml` だけを、大きさの上限つきで読みます。DOCTYPE か ENTITY があれば読みません。読むのは
-  test、skip、失敗、error の数だけで、test の名前や message は出しません。
+- artifact は、一覧の大きさで先に上限を見ます。download は、受け取りながら上限で止めます。
+- JUnit XML は、zip の中の `junit.xml` だけを、大きさの上限つきで expat で読みます。DOCTYPE か ENTITY の宣言があれば、
+  文字の符号化に関わらず読みません。読むのは test、skip、失敗、error の数だけで、test の名前や message は出しません。
 - この点検は、product が pin して使う部品ではありません。変えても engineering-catalog の版は上げません。
 
 ## test

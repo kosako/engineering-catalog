@@ -150,16 +150,29 @@ class FakeApi:
         return self.bytes[path]
 
 
+CHECKS = f"repos/{REPO}/commits/{SHA}/check-runs?check_name=test&filter=latest"
+RUNS = f"repos/{REPO}/actions/runs?head_sha={SHA}"
+ARTIFACTS = f"repos/{REPO}/actions/runs/12/artifacts"
+TAGS = "repos/kosako/engineering-catalog/tags"
+
+
+def page(path: str, number: int = 1) -> str:
+    separator = "&" if "?" in path else "?"
+    return f"{path}{separator}per_page=100&page={number}"
+
+
 def product_api(
     ci: str,
     answers: str | None = None,
     record: str | None = None,
     conclusion: str = "success",
+    status: str = "completed",
     zip_data: bytes | None = None,
     retention_days: int = 14,
     expired: bool = False,
     run_head: str = SHA,
     remote_tags: list[str] | None = None,
+    size: int | None = None,
 ) -> FakeApi:
     api = FakeApi()
     base = f"repos/{REPO}/contents"
@@ -168,35 +181,23 @@ def product_api(
         api.json[f"{base}/.copier-answers.yml?ref={SHA}"] = _content(answers)
     if record is not None:
         api.json[f"{base}/.github/engineering-catalog.yaml?ref={SHA}"] = _content(record)
-    api.json[f"repos/{REPO}/commits/{SHA}/check-runs?check_name=test&filter=latest&per_page=100"] = {
-        "check_runs": [
-            {"head_sha": SHA, "status": "completed", "conclusion": conclusion, "check_suite": {"id": 7}}
-        ]
+    check = {"head_sha": SHA, "status": status, "conclusion": conclusion, "check_suite": {"id": 7}}
+    api.json[page(CHECKS)] = {"total_count": 1, "check_runs": [check]}
+    runs = [{"id": 11, "check_suite_id": 6, "head_sha": SHA}, {"id": 12, "check_suite_id": 7, "head_sha": run_head}]
+    api.json[page(RUNS)] = {"total_count": 2, "workflow_runs": runs}
+    zip_bytes = zip_data if zip_data is not None else junit_zip(2329, 0)
+    artifact = {
+        "id": 99,
+        "name": "python-uv-ci-junit-test",
+        "expired": expired,
+        "size_in_bytes": len(zip_bytes) if size is None else size,
+        "created_at": CREATED.strftime(TIME_FORMAT),
+        "expires_at": (CREATED + timedelta(days=retention_days, seconds=-1)).strftime(TIME_FORMAT),
+        "workflow_run": {"id": 12, "head_sha": run_head},
     }
-    api.json[f"repos/{REPO}/actions/runs?head_sha={SHA}&per_page=100"] = {
-        "workflow_runs": [
-            {"id": 11, "check_suite_id": 6, "head_sha": SHA},
-            {"id": 12, "check_suite_id": 7, "head_sha": run_head},
-        ]
-    }
-    api.json[f"repos/{REPO}/actions/runs/12/artifacts?per_page=100"] = {
-        "artifacts": [
-            {
-                "id": 99,
-                "name": "python-uv-ci-junit-test",
-                "expired": expired,
-                "created_at": CREATED.strftime(TIME_FORMAT),
-                "expires_at": (CREATED + timedelta(days=retention_days, seconds=-1)).strftime(TIME_FORMAT),
-                "workflow_run": {"id": 12, "head_sha": run_head},
-            }
-        ]
-    }
-    api.bytes["repos/example/product/actions/artifacts/99/zip"] = (
-        zip_data if zip_data is not None else junit_zip(2329, 0)
-    )
-    api.json["repos/kosako/engineering-catalog/tags?per_page=100"] = [
-        {"name": t} for t in (remote_tags if remote_tags is not None else ["v0.1.0", "v0.2.0"])
-    ]
+    api.json[page(ARTIFACTS)] = {"total_count": 1, "artifacts": [artifact]}
+    api.bytes["repos/example/product/actions/artifacts/99/zip"] = zip_bytes
+    api.json[page(TAGS)] = [{"name": t} for t in (remote_tags if remote_tags is not None else ["v0.1.0", "v0.2.0"])]
     return api
 
 
@@ -317,6 +318,79 @@ class VersionAndLintTest(CheckerTestCase):
         self.assertIn("unknown (見ていない)", self.row(out, "quality.lint-format 1〜3"))
 
 
+class FindingsTest(CheckerTestCase):
+    """PR #19 の review の round 1 で見つかった、合格にしてはならない道筋。"""
+
+    def test_expression_input_is_an_error(self) -> None:
+        ci = ci_yml(self.shas["v0.2.0"], "${{ github.event_name == 'push' }}")
+        code, out, _ = self.check(product_api(ci))
+        self.assertEqual(code, 1, out)
+        self.assertIn("error (整形の検査を走らせるかを読めない)", self.row(out, "quality.lint-format 4"))
+
+    def test_step_if_is_not_passed(self) -> None:
+        ci = ci_yml(self.shas["v0.2.0"]) + "        if: github.event_name == 'push'\n"
+        _, out, _ = self.check(product_api(ci))
+        self.assertIn("unknown (check test の成否を、部品の結果とみなせない", self.row(out, "testing.ci-test-evidence 1"))
+        self.assertNotIn("pass", self.row(out, "quality.lint-format 4"))
+
+    def test_continue_on_error_is_not_passed(self) -> None:
+        ci = ci_yml(self.shas["v0.2.0"]) + "        continue-on-error: true\n"
+        _, out, _ = self.check(product_api(ci))
+        self.assertIn("continue-on-error がある", self.row(out, "testing.ci-test-evidence 1"))
+        self.assertNotIn("pass", self.row(out, "quality.lint-format 4"))
+
+    def test_component_outside_test_job_is_not_passed(self) -> None:
+        ci = ci_yml(self.shas["v0.2.0"]).replace("  test:\n", "  other:\n")
+        _, out, _ = self.check(product_api(ci))
+        self.assertIn("部品が job test に無い", self.row(out, "testing.ci-test-evidence 1"))
+
+    def test_broken_record_is_an_error(self) -> None:
+        for record in ("exceptions: [", "schema_version: 2\nexceptions: []\n", RECORD.replace("decision: defer", "decision: skip")):
+            with self.subTest(record=record):
+                code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
+                self.assertEqual(code, 1, out)
+                self.assertIn("error (記録の file を読めない", self.row(out, "quality.lint-format 4"))
+
+    def test_other_commit_run_does_not_pass_artifact_conditions(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), run_head=OTHER_SHA))
+        self.assertEqual(code, 1, out)
+        for number in ("2", "3", "4"):
+            self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
+        self.assertIn("fail", self.row(out, "testing.ci-test-evidence 5"))
+
+    def test_unfinished_check_does_not_pass(self) -> None:
+        _, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), status="in_progress", conclusion=None))
+        self.assertIn("終わっていない", self.row(out, "testing.ci-test-evidence 1"))
+        for number in ("2", "3", "4"):
+            self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
+
+    def test_large_artifact_is_not_downloaded(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), size=ci_evidence.MAX_ZIP + 1)
+        del api.bytes["repos/example/product/actions/artifacts/99/zip"]
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 1, out)
+        self.assertIn("上限", out)
+        self.assertIn("error", self.row(out, "testing.ci-test-evidence 3"))
+
+    def test_artifact_on_second_page_is_found(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]))
+        first = api.json[page(ARTIFACTS)]["artifacts"][0]
+        others = [{"id": n, "name": f"other-{n}", "workflow_run": {"id": 12, "head_sha": SHA}} for n in range(100)]
+        api.json[page(ARTIFACTS, 1)] = {"total_count": 101, "artifacts": others}
+        api.json[page(ARTIFACTS, 2)] = {"total_count": 101, "artifacts": [first]}
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        self.assertIn("pass (2329 件)", self.row(out, "testing.ci-test-evidence 3"))
+
+    def test_unread_pages_do_not_pass(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]))
+        api.json[page(ARTIFACTS)] = {"total_count": 3, "artifacts": api.json[page(ARTIFACTS)]["artifacts"]}
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 1, out)
+        self.assertIn("一覧の数が合わない", out)
+        self.assertNotIn("pass", self.row(out, "testing.ci-test-evidence 3"))
+
+
 class TestingEvidenceTest(CheckerTestCase):
     def test_zero_tests_fail(self) -> None:
         code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), zip_data=junit_zip(0, 0)))
@@ -337,9 +411,7 @@ class TestingEvidenceTest(CheckerTestCase):
 
     def test_no_check_is_unknown(self) -> None:
         api = product_api(ci_yml(self.shas["v0.2.0"]))
-        api.json[f"repos/{REPO}/commits/{SHA}/check-runs?check_name=test&filter=latest&per_page=100"] = {
-            "check_runs": []
-        }
+        api.json[page(CHECKS)] = {"total_count": 0, "check_runs": []}
         code, out, _ = self.check(api)
         self.assertEqual(code, 0, out)
         self.assertIn("unknown (check test が無い)", self.row(out, "testing.ci-test-evidence 1"))
@@ -373,9 +445,7 @@ class TestingEvidenceTest(CheckerTestCase):
     def test_ambiguous_checks_are_not_passed(self) -> None:
         api = product_api(ci_yml(self.shas["v0.2.0"]))
         run = {"head_sha": SHA, "status": "completed", "conclusion": "success", "check_suite": {"id": 7}}
-        api.json[f"repos/{REPO}/commits/{SHA}/check-runs?check_name=test&filter=latest&per_page=100"] = {
-            "check_runs": [run, dict(run)]
-        }
+        api.json[page(CHECKS)] = {"total_count": 2, "check_runs": [run, dict(run)]}
         code, out, _ = self.check(api)
         self.assertEqual(code, 1, out)
         self.assertIn("check test が 2 個あり", out)
@@ -409,9 +479,69 @@ class ParseTest(unittest.TestCase):
         self.assertIsNone(product.pin)
         self.assertIn("1 つではない (2 個)", product.problems[0])
 
-    def test_record_without_issue_is_noted(self) -> None:
+    def test_record_without_issue_is_an_error(self) -> None:
         product = ci_evidence.read_product(ci_yml("a" * 40), None, RECORD.replace("    issue: 42\n", ""))
         self.assertIn("戻す Issue の番号が無い", product.problems[0])
+        self.assertTrue(product.record_error)
+        self.assertEqual(product.defers, {})
+
+    def test_parse_junit_rejects_utf16_doctype(self) -> None:
+        xml = '<?xml version="1.0" encoding="utf-16"?><!DOCTYPE x [<!ENTITY a "b">]><testsuite tests="1"/>'
+        with self.assertRaises(ValueError) as caught:
+            ci_evidence.parse_junit(xml.encode("utf-16"))
+        self.assertIn("DOCTYPE か ENTITY", str(caught.exception))
+
+    def test_parse_junit_reads_utf16_without_doctype(self) -> None:
+        xml = '<?xml version="1.0" encoding="utf-16"?><testsuite tests="2" skipped="1"/>'
+        self.assertEqual(ci_evidence.parse_junit(xml.encode("utf-16"))["tests"], 2)
+
+    def test_parse_junit_counts_only_top_level_suites(self) -> None:
+        xml = b'<testsuites><testsuite tests="2"><testsuite tests="5"/></testsuite><testsuite tests="1"/></testsuites>'
+        self.assertEqual(ci_evidence.parse_junit(xml)["tests"], 3)
+
+
+class ReadLimitedTest(unittest.TestCase):
+    def test_stops_when_output_exceeds_limit(self) -> None:
+        command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'x' * 300000)"]
+        with self.assertRaises(ci_evidence.ApiError) as caught:
+            ci_evidence.read_limited(command, 1000)
+        self.assertIn("大きすぎる", str(caught.exception))
+
+    def test_reads_small_output(self) -> None:
+        command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ok')"]
+        self.assertEqual(ci_evidence.read_limited(command, 1000), b"ok")
+
+    def test_failure_is_an_error(self) -> None:
+        command = [sys.executable, "-c", "import sys; sys.stderr.write('HTTP 404: Not Found'); sys.exit(1)"]
+        with self.assertRaises(ci_evidence.NotFound):
+            ci_evidence.read_limited(command, 1000)
+
+    def test_timeout_is_an_error(self) -> None:
+        command = [sys.executable, "-c", "import time; time.sleep(30)"]
+        with self.assertRaises(ci_evidence.ApiError) as caught:
+            ci_evidence.read_limited(command, 1000, timeout=0.5)
+        self.assertIn("秒の内に終わらない", str(caught.exception))
+
+
+class GetAllTest(unittest.TestCase):
+    def test_reads_every_page(self) -> None:
+        api = FakeApi()
+        api.json[page(ARTIFACTS, 1)] = {"total_count": 101, "artifacts": [{"id": n} for n in range(100)]}
+        api.json[page(ARTIFACTS, 2)] = {"total_count": 101, "artifacts": [{"id": 100}]}
+        self.assertEqual(len(ci_evidence.get_all(api, ARTIFACTS, "artifacts")), 101)
+
+    def test_count_mismatch_is_an_error(self) -> None:
+        api = FakeApi()
+        api.json[page(ARTIFACTS, 1)] = {"total_count": 5, "artifacts": [{"id": 1}]}
+        with self.assertRaises(ci_evidence.ApiError):
+            ci_evidence.get_all(api, ARTIFACTS, "artifacts")
+
+    def test_too_many_pages_is_an_error(self) -> None:
+        api = FakeApi()
+        for number in range(1, ci_evidence.MAX_PAGES + 1):
+            api.json[page(TAGS, number)] = [{"name": "x"}] * 100
+        with self.assertRaises(ci_evidence.ApiError):
+            ci_evidence.get_all(api, TAGS, None)
 
 
 class UsageTest(unittest.TestCase):
