@@ -9,7 +9,7 @@ inputs:
     required: false
     default: "false"
   pytest-args:
-    description: "pytest に渡す引数 (空白で区切る。引用符は解釈しない)"
+    description: "pytest に渡す引数 (1 行で、空白で区切る。引用符は解釈しない)"
     required: false
     default: "-q"
 runs:
@@ -20,10 +20,15 @@ runs:
       shell: bash
       env:
         FORMAT_CHECK: ${{ inputs.format-check }}
+        PYTEST_ARGS: ${{ inputs.pytest-args }}
       run: |
         case "$FORMAT_CHECK" in
           true|false) ;;
           *) echo "::error::format-check は true か false で指定する (今の値: $FORMAT_CHECK)"; exit 1 ;;
+        esac
+        # pytest の step は 1 行だけを空白で分けて読むので、改行を含む値は止める (2 行目以降を捨てたまま進まないため)。
+        case "$PYTEST_ARGS" in
+          *$'\n'*|*$'\r'*) echo "::error::pytest-args は改行を含めず 1 行で書く"; exit 1 ;;
         esac
 
     # uv の版は部品の中で固定する (全部の repo が同じ版の uv で動く)。Python は .python-version の版を uv が入れる
