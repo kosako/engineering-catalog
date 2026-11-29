@@ -19,6 +19,12 @@ import yaml
 
 COMPONENT = "kosako/engineering-catalog/actions/python-uv-ci@"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
+# PR の番号で group を分け、PR の無い push は run ごとの group にする式 (ci.hardened-workflow の 5)。順を入れ替えると、
+# PR でも run ごとの group になり、古い run を取り消せない。
+CONCURRENCY_GROUP = "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
+READ_ONLY = {"contents": "read"}
+# Dependabot の schedule.interval が受け付ける値 (cron は template では使わない)。
+INTERVALS = {"daily", "weekly", "monthly", "quarterly", "semiannually", "yearly"}
 
 
 def _uses_ref(uses: str) -> str | None:
@@ -36,7 +42,7 @@ def check_ci(ci: object, head: str) -> list[str]:
     on = ci.get("on", ci.get(True))
     if not isinstance(on, dict) or "pull_request" not in on or "push" not in on:
         errors.append("ci.yml: on に pull_request と push が無い")
-    if ci.get("permissions") != {"contents": "read"}:
+    if ci.get("permissions") != READ_ONLY:
         errors.append("ci.yml: permissions が contents: read だけになっていない (ci.hardened-workflow の 1)")
     concurrency = ci.get("concurrency")
     if not isinstance(concurrency, dict):
@@ -44,36 +50,58 @@ def check_ci(ci: object, head: str) -> list[str]:
     else:
         if concurrency.get("cancel-in-progress") is not True:
             errors.append("ci.yml: concurrency の cancel-in-progress が true でない (ci.hardened-workflow の 5)")
-        group = str(concurrency.get("group", ""))
-        if "github.event.pull_request.number" not in group or "github.run_id" not in group:
-            errors.append("ci.yml: concurrency の group が PR の番号と run の id で分かれていない")
+        if concurrency.get("group") != CONCURRENCY_GROUP:
+            errors.append("ci.yml: concurrency の group が決めた式と違う (PR の番号で分け、push は run ごと)")
     jobs = ci.get("jobs")
-    test = jobs.get("test") if isinstance(jobs, dict) else None
-    if not isinstance(test, dict):
-        return errors + ["ci.yml: job test が無い (check の名前が変わる)"]
-    timeout = test.get("timeout-minutes")
-    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
-        errors.append("ci.yml: job test に正の timeout-minutes が無い (ci.hardened-workflow の 4)")
-    steps = test.get("steps")
-    if not isinstance(steps, list):
-        return errors + ["ci.yml: job test に steps が無い"]
-    uses_steps = [s for s in steps if isinstance(s, dict) and isinstance(s.get("uses"), str)]
-    for step in uses_steps:
-        ref = _uses_ref(step["uses"])
-        if ref is not None and not FULL_SHA.fullmatch(ref):
-            errors.append(f"ci.yml: 外部の action が 40 桁の SHA で pin されていない: {step['uses']}")
-    checkouts = [s for s in uses_steps if s["uses"].startswith("actions/checkout@")]
-    if not checkouts:
-        errors.append("ci.yml: checkout の step が無い")
-    for step in checkouts:
-        options = step.get("with")
-        if not isinstance(options, dict) or options.get("persist-credentials") is not False:
-            errors.append("ci.yml: checkout が credential を残す (ci.hardened-workflow の 2)")
+    if not isinstance(jobs, dict) or not jobs:
+        return errors + ["ci.yml: jobs が無い"]
+    if not isinstance(jobs.get("test"), dict):
+        errors.append("ci.yml: job test が無い (check の名前が変わる)")
+    uses_steps: list[dict] = []
+    for name, job in jobs.items():
+        if not isinstance(job, dict):
+            errors.append(f"ci.yml: job {name} が mapping でない")
+            continue
+        errors.extend(_check_job(name, job))
+        steps = job.get("steps")
+        if isinstance(steps, list):
+            uses_steps.extend(s for s in steps if isinstance(s, dict) and isinstance(s.get("uses"), str))
     components = [s for s in uses_steps if s["uses"].startswith(COMPONENT)]
     if len(components) != 1:
         errors.append(f"ci.yml: 部品 python-uv-ci を呼ぶ step が 1 つでない ({len(components)} 個)")
     elif components[0]["uses"] != COMPONENT + head:
         errors.append(f"ci.yml: 部品の pin が template の commit を指していない: {components[0]['uses']}")
+    return errors
+
+
+def _check_job(name: str, job: dict) -> list[str]:
+    """1 つの job を、ci.hardened-workflow の条件で見る。"""
+    errors: list[str] = []
+    if "permissions" in job and job["permissions"] != READ_ONLY:
+        errors.append(f"ci.yml: job {name} の権限が contents: read を超える (ci.hardened-workflow の 1)")
+    timeout = job.get("timeout-minutes")
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+        errors.append(f"ci.yml: job {name} に正の timeout-minutes が無い (ci.hardened-workflow の 4)")
+    # private な repo を agent-tools #803 の手元の runner に向ける式を template に入れるときは、この確かめも合わせて直す。
+    runs_on = job.get("runs-on")
+    labels = runs_on if isinstance(runs_on, list) else [runs_on]
+    if not isinstance(runs_on, (str, list)) or any(not isinstance(x, str) or "self-hosted" in x for x in labels):
+        errors.append(f"ci.yml: job {name} の runner が GitHub の runner でない (ci.hardened-workflow の 6)")
+    steps = job.get("steps")
+    if not isinstance(steps, list):
+        return errors + [f"ci.yml: job {name} に steps が無い"]
+    uses_steps = [s for s in steps if isinstance(s, dict) and isinstance(s.get("uses"), str)]
+    for step in uses_steps:
+        ref = _uses_ref(step["uses"])
+        if ref is not None and not FULL_SHA.fullmatch(ref):
+            errors.append(f"ci.yml: job {name} の外部の action が 40 桁の SHA で pin されていない: {step['uses']}")
+    checkouts = [s for s in uses_steps if s["uses"].startswith("actions/checkout@")]
+    for step in checkouts:
+        options = step.get("with")
+        if not isinstance(options, dict) or options.get("persist-credentials") is not False:
+            errors.append(f"ci.yml: job {name} の checkout が credential を残す (ci.hardened-workflow の 2)")
+    if name == "test" and not checkouts:
+        errors.append("ci.yml: job test に checkout の step が無い")
     return errors
 
 
@@ -92,9 +120,11 @@ def check_dependabot(config: object) -> list[str]:
         if update is None:
             errors.append(f"dependabot.yml: {ecosystem} を見ていない (deps.update-automation の 2)")
             continue
+        if update.get("directory") != "/":
+            errors.append(f"dependabot.yml: {ecosystem} の directory が / でない (repo の root を見ない)")
         schedule = update.get("schedule")
-        if not isinstance(schedule, dict) or not schedule.get("interval"):
-            errors.append(f"dependabot.yml: {ecosystem} に確かめる間隔が無い")
+        if not isinstance(schedule, dict) or schedule.get("interval") not in INTERVALS:
+            errors.append(f"dependabot.yml: {ecosystem} の確かめる間隔が、Dependabot の受け付ける値でない")
         cooldown = update.get("cooldown")
         if not isinstance(cooldown, dict) or cooldown.get("default-days") != 7:
             errors.append(f"dependabot.yml: {ecosystem} の cooldown が 7 日でない (deps.update-automation の 3)")
