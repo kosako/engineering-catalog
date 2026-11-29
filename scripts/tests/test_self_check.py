@@ -204,6 +204,34 @@ class RequirementErrorTest(unittest.TestCase):
         text = "## 満たす条件\n\n1. 条件\n```\n``` text\n2. 例\n```\n"
         self.assertEqual(self_check.condition_numbers(text), [1])
 
+    def test_backtick_in_info_string_does_not_open_fence(self) -> None:
+        # CommonMark では、info string に backtick がある行は囲みにならない。後ろの番号の欠けを見逃さない。
+        text = "## 満たす条件\n\n1. 条件\n```foo`bar\n3. 条件\n"
+        self.assertEqual(self_check.condition_numbers(text), [1, 3])
+        self.assertIn("[1, 3]", self_check.requirement_error(text))
+
+    def test_tilde_fence_may_have_backtick_in_info(self) -> None:
+        text = "## 満たす条件\n\n1. 条件\n~~~foo`bar\n5. 例\n~~~\n"
+        self.assertEqual(self_check.condition_numbers(text), [1])
+
+    def test_html_comment_is_skipped(self) -> None:
+        text = "## 満たす条件\n\n1. 条件\n<!--\n2. 隠れた行\n-->\n<!-- 3. 1 行の comment -->\n"
+        self.assertEqual(self_check.condition_numbers(text), [1])
+        self.assertIsNone(self_check.requirement_error(text))
+
+    def test_comment_opened_mid_line_is_skipped(self) -> None:
+        text = "## 満たす条件\n\n1. 条件 <!-- 注\n2. 隠れた行\n-->\n2. 条件\n"
+        self.assertEqual(self_check.condition_numbers(text), [1, 2])
+        self.assertIsNone(self_check.requirement_error(text))
+
+    def test_heading_in_html_comment_is_not_counted(self) -> None:
+        text = "<!--\n## 満たす条件\n-->\n\n## 満たす条件\n\n1. 条件\n"
+        self.assertIsNone(self_check.requirement_error(text))
+
+    def test_h1_ends_section(self) -> None:
+        text = "## 満たす条件\n\n1. 条件\n\n# 別の文書\n\n5. 数えない\n"
+        self.assertEqual(self_check.condition_numbers(text), [1])
+
     def test_full_width_number_fails(self) -> None:
         text = "## 満たす条件\n\n１. 条件\n"
         self.assertIn("番号の行の形が違う", self_check.requirement_error(text))

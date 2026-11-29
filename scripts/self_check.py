@@ -53,22 +53,35 @@ CONDITIONS_HEADING = "## 満たす条件"
 _CONDITION = re.compile(r"([0-9]+)\. ")
 # 数字 (全角も含む) と点 (全角も含む) で始まる行。決まりの形でなければ、番号の行の書き間違いとして止める。
 _NUMBER_LIKE = re.compile(r"[0-9０-９]+[.．]")
-# code block の囲み (3 文字以上の ` か ~)。囲みの中の見出しや番号は数えない。CommonMark と同じく、開いた囲みは、
-# 同じ記号で長さが同じ以上、後ろに空白しか無い行でだけ閉じる。
+# code block の囲み (3 文字以上の ` か ~)。囲みの中の見出しや番号は数えない。CommonMark と同じく、backtick の囲みは、
+# 後ろの情報の文字列に backtick があれば開かない。開いた囲みは、同じ記号で長さが同じ以上、後ろに空白しか無い行でだけ閉じる。
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _outside_code(lines: list[str]) -> list[tuple[int, str]]:
-    """code block の外の行だけを、(行の位置, 行) で返す。"""
+    """code block と HTML の comment の外の行だけを、(行の位置, 行) で返す。
+
+    どちらも画面には条件として出ないので、中の見出しや番号を数えない。
+    """
     outside: list[tuple[int, str]] = []
     fence: tuple[str, int] | None = None  # 開いた囲みの記号と長さ
+    in_comment = False
     for index, line in enumerate(lines):
+        if in_comment:
+            in_comment = "-->" not in line
+            continue
         match = _FENCE.match(line)
         if fence is None:
-            if match:
+            if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
                 fence = (match.group(1)[0], len(match.group(1)))
                 continue
+            stripped = line.lstrip()
+            if stripped.startswith("<!--"):
+                in_comment = "-->" not in stripped[4:]
+                continue
             outside.append((index, line))
+            # 行の途中で開き、同じ行で閉じない comment は、次の行から閉じるまでを数えない。
+            in_comment = line.rfind("<!--") > line.rfind("-->")
             continue
         if (
             match
@@ -88,7 +101,7 @@ def _conditions_section(text: str) -> tuple[int, list[str]]:
         return 0, []
     section: list[str] = []
     for _, line in outside[starts[0] + 1 :]:
-        if line.startswith("## "):
+        if line.startswith(("## ", "# ")):
             break
         section.append(line)
     return len(starts), section
@@ -97,7 +110,8 @@ def _conditions_section(text: str) -> tuple[int, list[str]]:
 def condition_numbers(text: str) -> list[int] | None:
     """「満たす条件」の節の、番号付きの list の番号を順に返す。節が無ければ None。
 
-    番号の行は、行の頭から `1. ` の形で書く。字下げした続きの行、code block の中、次の `## ` の見出しより後は数えない。
+    番号の行は、行の頭から `1. ` の形で書く。字下げした続きの行、code block と HTML の comment の中、次の `## ` か
+    `# ` の見出しより後は数えない。
     """
     count, section = _conditions_section(text)
     if count == 0:
