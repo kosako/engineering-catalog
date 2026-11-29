@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 import sys
-import unicodedata
 from pathlib import Path, PurePosixPath
 
 from markdown_it import MarkdownIt
@@ -74,12 +73,17 @@ def _visible_lines(inline: Token) -> list[str]:
     return lines
 
 
-def _is_visible(char: str) -> bool:
-    """画面に形の出る文字か。Unicode の文字、数字、句読点、記号 (category が L、N、P、S) だけを数える。
+# 条件の文として数える文字 (allow-list)。半角と全角の英数字、ひらがな、カタカナ (半角を含む)、漢字。空に見える文字は
+# Unicode の分類では閉じられない (U+3164 は文字、U+2800 は記号に分類される) ので、数える側を決める。
+_WORD_CHAR = re.compile(
+    "[0-9A-Za-z\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff"
+    "\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\uff66-\uff9f]"
+)
 
-    空白、改行、制御文字、幅の無い文字 (U+200B など)、結合の記号だけでは、文があることにしない。
-    """
-    return unicodedata.category(char)[0] in "LNPS"
+
+def _is_visible(char: str) -> bool:
+    """条件の文として数える文字か (_WORD_CHAR)。空白、幅の無い文字、空に見える文字だけでは、文があることにしない。"""
+    return bool(_WORD_CHAR.fullmatch(char))
 
 
 def _has_content(inline: Token) -> bool:
@@ -106,7 +110,8 @@ def parse_conditions(text: str) -> tuple[list[tuple[int, str]], str | None]:
 
     - 節 (h2「満たす条件」から、次の h1 か h2 まで) の構文木には、決めた種類の token だけがある。見出しは 1 つだけ。
     - 番号付きの list は、深さを問わず 1 つだけで、節の最初に置く。
-    - 返す番号は、その list の項目の番号。番号は 1 から欠けずに並び、頭に 0 を付けず、後ろは点 (`1.`)。項目には文がある。
+    - 返す番号は、その list の項目の番号。番号は 1 から欠けずに並び、頭に 0 を付けず、後ろは点 (`1.`)。項目には文がある
+      (英数字、ひらがな、カタカナ、漢字を 1 文字以上含む)。
 
     この 3 つから、画面の節には番号付きの list が 1 つだけ出て、その番号は返す番号と同じになる。番号の形で始まる文を
     止めるのは、書き間違いを拾う補助で、上の性質の保証には含めない。

@@ -129,9 +129,23 @@ class ParseConditionsTest(unittest.TestCase):
 
     def test_item_with_only_invisible_characters_stops(self) -> None:
         # 文字参照の U+200B (幅の無い空白) や、改行しない空白だけでは、画面に文が出ない。
-        for body in ("1. &#8203;\n", "1. \u200b\n", "1. &nbsp;\n", "1. `\u200b`\n", "1. \u0301\n"):
+        for body in (
+            "1. &#8203;\n",
+            "1. \u200b\n",
+            "1. &nbsp;\n",
+            "1. `\u200b`\n",
+            "1. \u0301\n",
+            "1. \u3164\n",  # HANGUL FILLER (Unicode では文字に分類される)
+            "1. \u2800\n",  # BRAILLE PATTERN BLANK (Unicode では記号に分類される)
+            "1. 、。\n",
+        ):
             with self.subTest(body=body):
                 self.assert_stops(_section(body), "文が無い")
+
+    def test_item_with_ascii_or_full_width_text_is_allowed(self) -> None:
+        for body in ("1. CI\n", "1. ＣＩ\n", "1. ｶﾀｶﾅ\n", "1. 条件\n"):
+            with self.subTest(body=body):
+                self.assert_numbers(_section(body), [1])
 
     def test_item_with_code_only_is_allowed(self) -> None:
         self.assert_numbers(_section("1. `format-check`\n"), [1])
