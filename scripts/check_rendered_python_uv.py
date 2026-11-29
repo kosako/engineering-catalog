@@ -6,9 +6,9 @@ usage: check_rendered_python_uv.py <template を当てた directory> <部品の 
 確かめることは 2 つ。
 - 要求 ci.hardened-workflow と deps.update-automation の条件に当たる値 (docs/requirements/)。外れたときに、どの条件
   かが分かる。
-- template が描いたそのままの出力が、決めた形と同じであること (key の集まり、job の数、step の並び)。key が 1 つ
-  増えても止まるので、部品の step に if や continue-on-error を足す、Dependabot の PR の数を 0 にする、といった
-  抜けも通らない。product が後から足す変更は、この確かめの対象ではない。
+- template が描いたそのままの ci.yml と dependabot.yml が、決めた中身 (この file の期待値) と丸ごと同じであること。
+  key が 1 つ増えても、値が 1 つ変わっても止まる。template を変えるときは、期待値も同じ PR で直す。product が後から
+  足す変更は、この確かめの対象ではない。
 文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。
 
 PyYAML が要る。CI では `uv run --no-project --with pyyaml==6.0.2 -- python ...` で入れる。
@@ -175,65 +175,103 @@ def check_answers(answers: object) -> list[str]:
     return errors
 
 
-def _keys(mapping: dict) -> set[str]:
+# template が描くそのままの中身 (期待値)。template を変えるときは、ここも同じ PR で直す。そこで変更が意図したものかを
+# review で見る。checkout の pin は template に書いてあり、Dependabot が上げない (.jinja の file のため) ので、template の
+# pin を手で上げるときは、ここも直す。
+CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+_GROUPS = {
+    "minor-and-patch": {"update-types": ["minor", "patch"]},
+    "security": {"applies-to": "security-updates", "patterns": ["*"]},
+}
+EXPECTED_DEPENDABOT = {
+    "version": 2,
+    "updates": [
+        {
+            "package-ecosystem": "uv",
+            "directory": "/",
+            "schedule": {"interval": "weekly"},
+            "cooldown": {"default-days": 7},
+            "groups": _GROUPS,
+        },
+        {
+            "package-ecosystem": "github-actions",
+            "directory": "/",
+            "schedule": {"interval": "monthly"},
+            "cooldown": {"default-days": 7},
+            "groups": _GROUPS,
+        },
+    ],
+}
+
+
+def expected_ci(head: str) -> dict:
+    return {
+        "name": "CI",
+        "on": {"pull_request": None, "push": {"branches": ["main"]}},
+        "permissions": READ_ONLY,
+        "concurrency": {"group": CONCURRENCY_GROUP, "cancel-in-progress": True},
+        "jobs": {
+            "test": {
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 15,
+                "steps": [
+                    {"uses": CHECKOUT, "with": {"persist-credentials": False}},
+                    {"uses": COMPONENT + head},
+                ],
+            }
+        },
+    }
+
+
+def _normalize(value: object) -> object:
     # PyYAML は YAML 1.1 の規則で、key の on を True と読むので、名前に戻して比べる。
-    return {"on" if key is True else str(key) for key in mapping}
+    if isinstance(value, dict):
+        return {("on" if key is True else key): _normalize(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_normalize(item) for item in value]
+    return value
 
 
-def check_ci_shape(ci: object, head: str) -> list[str]:
-    """template が描いたそのままの ci.yml が、決めた形と同じかを見る。"""
+def _differences(actual: object, expected: object, where: str) -> list[str]:
+    """actual と expected の違う所を、key の道筋で返す。"""
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        found: list[str] = []
+        for key in sorted(set(actual) | set(expected), key=str):
+            path = f"{where}.{key}"
+            if key not in actual:
+                found.append(f"{path} が無い")
+            elif key not in expected:
+                found.append(f"{path} が余分にある")
+            else:
+                found.extend(_differences(actual[key], expected[key], path))
+        return found
+    if isinstance(actual, list) and isinstance(expected, list):
+        if len(actual) != len(expected):
+            return [f"{where} の数が違う ({len(actual)} 個、決めた形は {len(expected)} 個)"]
+        found = []
+        for index, (left, right) in enumerate(zip(actual, expected)):
+            found.extend(_differences(left, right, f"{where}[{index}]"))
+        return found
+    if actual != expected or type(actual) is not type(expected):
+        return [f"{where} の値が違う ({actual!r}、決めた形は {expected!r})"]
+    return []
+
+
+def check_ci_snapshot(ci: object, head: str) -> list[str]:
+    """template が描いたそのままの ci.yml が、決めた中身と丸ごと同じかを見る。"""
     if not isinstance(ci, dict):
         return []  # check_ci が知らせる
-    errors: list[str] = []
-    if _keys(ci) != {"name", "on", "permissions", "concurrency", "jobs"}:
-        errors.append(f"ci.yml (形): top level の key が決めた形と違う: {sorted(_keys(ci))}")
-    jobs = ci.get("jobs")
-    if not isinstance(jobs, dict) or _keys(jobs) != {"test"}:
-        return errors + ["ci.yml (形): job が test の 1 つだけでない"]
-    test = jobs["test"]
-    if not isinstance(test, dict) or _keys(test) != {"runs-on", "timeout-minutes", "steps"}:
-        return errors + ["ci.yml (形): job test の key が決めた形と違う (if や continue-on-error などが足されている)"]
-    steps = test["steps"]
-    if not isinstance(steps, list) or len(steps) != 2:
-        return errors + ["ci.yml (形): job test の step が、checkout と部品の 2 つでない"]
-    checkout, component = steps
-    if (
-        not isinstance(checkout, dict)
-        or _keys(checkout) != {"uses", "with"}
-        or not str(checkout.get("uses", "")).startswith("actions/checkout@")
-        or checkout.get("with") != {"persist-credentials": False}
-    ):
-        errors.append("ci.yml (形): 1 つ目の step が、credential を残さない checkout だけになっていない")
-    if not isinstance(component, dict) or _keys(component) != {"uses"} or component.get("uses") != COMPONENT + head:
-        errors.append("ci.yml (形): 2 つ目の step が、部品を呼ぶだけの step になっていない (if や continue-on-error を含む)")
-    return errors
+    return [f"ci.yml (決めた中身と違う): {d}" for d in _differences(_normalize(ci), expected_ci(head), "ci")]
 
 
-def check_dependabot_shape(config: object) -> list[str]:
-    """template が描いたそのままの dependabot.yml が、決めた形と同じかを見る。"""
+def check_dependabot_snapshot(config: object) -> list[str]:
+    """template が描いたそのままの dependabot.yml が、決めた中身と丸ごと同じかを見る。"""
     if not isinstance(config, dict):
         return []  # check_dependabot が知らせる
-    errors: list[str] = []
-    if _keys(config) != {"version", "updates"}:
-        errors.append(f"dependabot.yml (形): top level の key が決めた形と違う: {sorted(_keys(config))}")
-    updates = config.get("updates")
-    if not isinstance(updates, list) or len(updates) != 2:
-        return errors + ["dependabot.yml (形): updates が uv と github-actions の 2 つでない"]
-    expected = {"package-ecosystem", "directory", "schedule", "cooldown", "groups"}
-    for update in updates:
-        if not isinstance(update, dict) or _keys(update) != expected:
-            name = update.get("package-ecosystem") if isinstance(update, dict) else "?"
-            errors.append(
-                f"dependabot.yml (形): {name} の key が決めた形と違う (open-pull-requests-limit や ignore などが足されている)"
-            )
-            continue
-        if not isinstance(update["schedule"], dict) or _keys(update["schedule"]) != {"interval"}:
-            errors.append(f"dependabot.yml (形): {update['package-ecosystem']} の schedule が interval だけでない")
-        if not isinstance(update["cooldown"], dict) or _keys(update["cooldown"]) != {"default-days"}:
-            errors.append(f"dependabot.yml (形): {update['package-ecosystem']} の cooldown が default-days だけでない")
-        if not isinstance(update["groups"], dict) or _keys(update["groups"]) != {"minor-and-patch", "security"}:
-            errors.append(f"dependabot.yml (形): {update['package-ecosystem']} の groups が決めた 2 つでない")
-    return errors
+    return [
+        f"dependabot.yml (決めた中身と違う): {d}"
+        for d in _differences(_normalize(config), EXPECTED_DEPENDABOT, "dependabot")
+    ]
 
 
 def _load(path: Path) -> tuple[object, str | None]:
@@ -247,8 +285,8 @@ def _load(path: Path) -> tuple[object, str | None]:
 def run(root: Path, head: str) -> list[str]:
     errors: list[str] = []
     checks = (
-        (root / ".github/workflows/ci.yml", lambda data: check_ci(data, head) + check_ci_shape(data, head)),
-        (root / ".github/dependabot.yml", lambda data: check_dependabot(data) + check_dependabot_shape(data)),
+        (root / ".github/workflows/ci.yml", lambda data: check_ci(data, head) + check_ci_snapshot(data, head)),
+        (root / ".github/dependabot.yml", lambda data: check_dependabot(data) + check_dependabot_snapshot(data)),
         (root / ".copier-answers.yml", check_answers),
     )
     for path, check in checks:

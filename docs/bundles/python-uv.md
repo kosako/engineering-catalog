@@ -64,8 +64,8 @@ uvx --from copier==9.19.1 copier update --defaults
 - template が置く `ci.yml` の部品の pin は、template の版と同じ commit を指します。Dependabot が先に pin を上げていても、
   同じ版の `copier update` の結果と同じ行になるので、ぶつかりません (Copier 9.19.1 で確かめた)。
 - template の中の外部の action の pin (例: `actions/checkout`) は、Dependabot が上げません (template の file は `.jinja`
-  で終わるため)。engineering-catalog の版を切るときに、手で上げます。product の側の pin は、product の Dependabot が
-  上げます。
+  で終わるため)。engineering-catalog の版を切るときに、手で上げます。そのときは、この repo の CI が照らす期待値
+  (`scripts/check_rendered_python_uv.py`) も直します。product の側の pin は、product の Dependabot が上げます。
 - template が置く `dependabot.yml` の既定は、`uv` が週 1 回、`github-actions` が月 1 回です。どちらも cooldown は 7 日です。
   間隔は repo ごとに変えてよいものとします。
 
