@@ -57,20 +57,12 @@ jobs:
       # product に当てるときと同じく、Copier の版を固定し、--trust なしで当てる。この run の commit (HEAD) から描く。
       - name: Apply the template
         run: uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --overwrite catalog . < /dev/null
-      # template が置いた file が、決めた形になっているかを確かめる。
+      # template が置いた file を YAML として読み、要求の条件に当たる値を確かめる (文字列の検索では見ない)。
+      # 見本の pyproject.toml を使わないよう --no-project で動かし、PyYAML の版を固定する。
       - name: Check the rendered files
         run: |
           head="$(git -C catalog rev-parse HEAD)"
-          ci=.github/workflows/ci.yml
-          fail() { echo "::error::$1"; exit 1; }
-          grep -q "kosako/engineering-catalog/actions/python-uv-ci@${head} # " "$ci" || fail "部品の pin が template の commit を指していない"
-          grep -q 'contents: read' "$ci" || fail "権限が contents の read になっていない"
-          grep -q 'persist-credentials: false' "$ci" || fail "checkout が credential を残す"
-          grep -q 'cancel-in-progress: true' "$ci" || fail "古い run を取り消さない"
-          grep -qF 'github.event.pull_request.number || github.run_id' "$ci" || fail "concurrency の group の式が描かれていない"
-          grep -q '^template: python-uv$' .copier-answers.yml || fail "答えの file に template の名前が無い"
-          test -s .github/dependabot.yml || fail "dependabot.yml が無い"
-          test -s ruff-base.toml || fail "ruff-base.toml が無い"
+          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py . "$head"
       # 決まりに合わない入力で、部品が止まることを確かめる。入力の確かめの step で止まり、test の結果の file を作らない
       # ので、artifact も作られない (下の本来の呼び出しの artifact とぶつからない)。
       - name: Reject a bad format-check

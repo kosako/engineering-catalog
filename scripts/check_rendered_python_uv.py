@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""template python-uv を当てた結果を、YAML として読んで確かめる (engineering-catalog の CI で使う)。
+
+usage: check_rendered_python_uv.py <template を当てた directory> <部品の pin が指すべき 40 桁の SHA>
+
+確かめる値は、要求 ci.hardened-workflow と deps.update-automation の条件に当たるもの (docs/requirements/)。
+文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。
+
+PyYAML が要る。CI では `uv run --no-project --with pyyaml==6.0.2 -- python ...` で入れる。
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+COMPONENT = "kosako/engineering-catalog/actions/python-uv-ci@"
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def _uses_ref(uses: str) -> str | None:
+    """外部の uses の @ の後ろを返す。手元の action (./) は None。"""
+    if uses.startswith("./"):
+        return None
+    return uses.rpartition("@")[2] if "@" in uses else ""
+
+
+def check_ci(ci: object, head: str) -> list[str]:
+    errors: list[str] = []
+    if not isinstance(ci, dict):
+        return ["ci.yml: 中身が mapping でない"]
+    # PyYAML は YAML 1.1 の規則で、key の on を True と読む。
+    on = ci.get("on", ci.get(True))
+    if not isinstance(on, dict) or "pull_request" not in on or "push" not in on:
+        errors.append("ci.yml: on に pull_request と push が無い")
+    if ci.get("permissions") != {"contents": "read"}:
+        errors.append("ci.yml: permissions が contents: read だけになっていない (ci.hardened-workflow の 1)")
+    concurrency = ci.get("concurrency")
+    if not isinstance(concurrency, dict):
+        errors.append("ci.yml: concurrency が無い (ci.hardened-workflow の 5)")
+    else:
+        if concurrency.get("cancel-in-progress") is not True:
+            errors.append("ci.yml: concurrency の cancel-in-progress が true でない (ci.hardened-workflow の 5)")
+        group = str(concurrency.get("group", ""))
+        if "github.event.pull_request.number" not in group or "github.run_id" not in group:
+            errors.append("ci.yml: concurrency の group が PR の番号と run の id で分かれていない")
+    jobs = ci.get("jobs")
+    test = jobs.get("test") if isinstance(jobs, dict) else None
+    if not isinstance(test, dict):
+        return errors + ["ci.yml: job test が無い (check の名前が変わる)"]
+    timeout = test.get("timeout-minutes")
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+        errors.append("ci.yml: job test に正の timeout-minutes が無い (ci.hardened-workflow の 4)")
+    steps = test.get("steps")
+    if not isinstance(steps, list):
+        return errors + ["ci.yml: job test に steps が無い"]
+    uses_steps = [s for s in steps if isinstance(s, dict) and isinstance(s.get("uses"), str)]
+    for step in uses_steps:
+        ref = _uses_ref(step["uses"])
+        if ref is not None and not FULL_SHA.fullmatch(ref):
+            errors.append(f"ci.yml: 外部の action が 40 桁の SHA で pin されていない: {step['uses']}")
+    checkouts = [s for s in uses_steps if s["uses"].startswith("actions/checkout@")]
+    if not checkouts:
+        errors.append("ci.yml: checkout の step が無い")
+    for step in checkouts:
+        options = step.get("with")
+        if not isinstance(options, dict) or options.get("persist-credentials") is not False:
+            errors.append("ci.yml: checkout が credential を残す (ci.hardened-workflow の 2)")
+    components = [s for s in uses_steps if s["uses"].startswith(COMPONENT)]
+    if len(components) != 1:
+        errors.append(f"ci.yml: 部品 python-uv-ci を呼ぶ step が 1 つでない ({len(components)} 個)")
+    elif components[0]["uses"] != COMPONENT + head:
+        errors.append(f"ci.yml: 部品の pin が template の commit を指していない: {components[0]['uses']}")
+    return errors
+
+
+def check_dependabot(config: object) -> list[str]:
+    if not isinstance(config, dict):
+        return ["dependabot.yml: 中身が mapping でない"]
+    errors: list[str] = []
+    if config.get("version") != 2:
+        errors.append("dependabot.yml: version が 2 でない")
+    updates = config.get("updates")
+    if not isinstance(updates, list):
+        return errors + ["dependabot.yml: updates が無い"]
+    by_ecosystem = {u.get("package-ecosystem"): u for u in updates if isinstance(u, dict)}
+    for ecosystem in ("uv", "github-actions"):
+        update = by_ecosystem.get(ecosystem)
+        if update is None:
+            errors.append(f"dependabot.yml: {ecosystem} を見ていない (deps.update-automation の 2)")
+            continue
+        schedule = update.get("schedule")
+        if not isinstance(schedule, dict) or not schedule.get("interval"):
+            errors.append(f"dependabot.yml: {ecosystem} に確かめる間隔が無い")
+        cooldown = update.get("cooldown")
+        if not isinstance(cooldown, dict) or cooldown.get("default-days") != 7:
+            errors.append(f"dependabot.yml: {ecosystem} の cooldown が 7 日でない (deps.update-automation の 3)")
+        groups = update.get("groups")
+        groups = groups if isinstance(groups, dict) else {}
+        minor_and_patch = groups.get("minor-and-patch")
+        if not isinstance(minor_and_patch, dict) or sorted(minor_and_patch.get("update-types") or []) != [
+            "minor",
+            "patch",
+        ]:
+            errors.append(f"dependabot.yml: {ecosystem} で minor と patch をまとめていない (deps.update-automation の 4)")
+        security = groups.get("security")
+        if (
+            not isinstance(security, dict)
+            or security.get("applies-to") != "security-updates"
+            or security.get("patterns") != ["*"]
+        ):
+            errors.append(f"dependabot.yml: {ecosystem} で security updates をまとめていない (deps.update-automation の 4)")
+    return errors
+
+
+def check_answers(answers: object) -> list[str]:
+    if not isinstance(answers, dict):
+        return [".copier-answers.yml: 中身が mapping でない"]
+    errors: list[str] = []
+    if answers.get("template") != "python-uv":
+        errors.append(".copier-answers.yml: template が python-uv でない")
+    if not answers.get("_commit"):
+        errors.append(".copier-answers.yml: _commit (当てた版) が無い")
+    return errors
+
+
+def _load(path: Path) -> tuple[object, str | None]:
+    try:
+        with path.open(encoding="utf-8") as handle:
+            return yaml.safe_load(handle), None
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        return None, f"{path.name}: 読めない: {error}"
+
+
+def run(root: Path, head: str) -> list[str]:
+    errors: list[str] = []
+    checks = (
+        (root / ".github/workflows/ci.yml", lambda data: check_ci(data, head)),
+        (root / ".github/dependabot.yml", check_dependabot),
+        (root / ".copier-answers.yml", check_answers),
+    )
+    for path, check in checks:
+        data, error = _load(path)
+        errors.extend([error] if error else check(data))
+    ruff_base = root / "ruff-base.toml"
+    if not ruff_base.is_file() or ruff_base.stat().st_size == 0:
+        errors.append("ruff-base.toml が無いか空")
+    return errors
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or not FULL_SHA.fullmatch(argv[1]):
+        print("usage: check_rendered_python_uv.py <directory> <40 桁の SHA>", file=sys.stderr)
+        return 2
+    errors = run(Path(argv[0]), argv[1])
+    for error in errors:
+        print(f"::error::{error}")
+    if errors:
+        return 1
+    print("rendered: template python-uv の結果は、決めた形になっている")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
