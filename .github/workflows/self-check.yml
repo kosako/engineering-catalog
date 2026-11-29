@@ -34,3 +34,50 @@ jobs:
         run: python3 -I -B -m unittest discover -s scripts/tests -v
       - name: Run the self-check
         run: python3 -I -B scripts/self_check.py
+
+  # 部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6)。job の key が check の名前になる。
+  python-uv-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # engineering-catalog は catalog/ に置き、見本を workspace の root に写す。部品の step は workspace の root で
+      # 動くため。見本の設定で、ruff と pytest は catalog/ を見ない。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalog
+          persist-credentials: false
+      - name: Place the fixture
+        run: cp -R catalog/tests/fixtures/python-uv/. .
+      # 決まりに合わない入力で、部品が止まることを確かめる。入力の確かめの step で止まり、test の結果の file を作らない
+      # ので、artifact も作られない (下の本来の呼び出しの artifact とぶつからない)。
+      - name: Reject a bad format-check
+        id: bad-format-check
+        continue-on-error: true
+        uses: ./catalog/actions/python-uv-ci
+        with:
+          format-check: "yes"
+      - name: Reject a multi-line pytest-args
+        id: bad-pytest-args
+        continue-on-error: true
+        uses: ./catalog/actions/python-uv-ci
+        with:
+          pytest-args: |
+            -q
+            tests/test_sample.py
+      - name: Check that the bad inputs failed
+        env:
+          BAD_FORMAT_CHECK: ${{ steps.bad-format-check.outcome }}
+          BAD_PYTEST_ARGS: ${{ steps.bad-pytest-args.outcome }}
+        run: |
+          test "$BAD_FORMAT_CHECK" = failure || { echo "::error::format-check の誤りで部品が止まらなかった"; exit 1; }
+          test "$BAD_PYTEST_ARGS" = failure || { echo "::error::複数行の pytest-args で部品が止まらなかった"; exit 1; }
+      - name: Run the component
+        uses: ./catalog/actions/python-uv-ci
+        with:
+          format-check: "true"
+      # 部品が test の結果の file を残したかを確かめる (見本の test は 1 件)。
+      - name: Check the test results file
+        run: |
+          f="$RUNNER_TEMP/python-uv-ci/junit.xml"
+          test -s "$f" || { echo "::error::test の結果の file が無い: $f"; exit 1; }
+          grep -q 'tests="1"' "$f" || { echo "::error::test の数が見本と合わない"; cat "$f"; exit 1; }

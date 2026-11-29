@@ -1,0 +1,21 @@
+# engineering-catalog の CI で、部品 actions/python-uv-ci を当てて確かめるための見本の project。
+[project]
+name = "python-uv-ci-fixture"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.17"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+# CI では engineering-catalog を catalog/ に checkout し、見本を workspace の root に置く。catalog/ は見ない。
+extend-exclude = ["catalog"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

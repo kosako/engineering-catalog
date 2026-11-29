@@ -21,7 +21,7 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 
 ## 要求をどう満たすか
 
-部品と template は #6 と #7 で作ります。下の表は、それらが入ったときの満たし方です。
+部品は `actions/python-uv-ci/` にあります。template は #7 で作ります。下の表は、template が入ったときの満たし方です。
 
 | 要求の条件 | 満たし方 |
 | --- | --- |
@@ -43,6 +43,9 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 | `pytest-args` | `-q` | pytest に渡す引数 |
 
 uv の版は入力にせず、部品の中で固定します。全部の repo が同じ版の uv で動きます。
+
+test の結果は `${{ runner.temp }}/python-uv-ci/junit.xml` に書き、artifact `python-uv-ci-junit-<job の名前>` として 14 日
+残します。同じ job を matrix で並べると artifact の名前がぶつかるので、その使い方にはまだ対応していません。
 
 ## 最初に 1 回だけすること
 
