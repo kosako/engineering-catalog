@@ -49,35 +49,67 @@ def json_error(text: str) -> str | None:
 
 REQUIREMENTS_DIR = PurePosixPath("docs/requirements")
 CONDITIONS_HEADING = "## 満たす条件"
-_CONDITION = re.compile(r"(\d+)\. ")
+# 番号の行は、行の頭から半角の数字、点、空白の形 (`1. `) で書く。
+_CONDITION = re.compile(r"([0-9]+)\. ")
+# 数字 (全角も含む) と点 (全角も含む) で始まる行。決まりの形でなければ、番号の行の書き間違いとして止める。
+_NUMBER_LIKE = re.compile(r"[0-9０-９]+[.．]")
+# code block の囲み (``` か ~~~)。囲みの中の見出しや番号は数えない。
+_FENCE = re.compile(r" {0,3}(```|~~~)")
+
+
+def _outside_code(lines: list[str]) -> list[tuple[int, str]]:
+    """code block の外の行だけを、(行の位置, 行) で返す。"""
+    outside: list[tuple[int, str]] = []
+    fence: str | None = None
+    for index, line in enumerate(lines):
+        match = _FENCE.match(line)
+        if match:
+            if fence is None:
+                fence = match.group(1)
+                continue
+            if match.group(1) == fence:
+                fence = None
+                continue
+        if fence is None:
+            outside.append((index, line))
+    return outside
+
+
+def _conditions_section(text: str) -> tuple[int, list[str]]:
+    """「満たす条件」の節の数と、最初の節の中の行 (code block の外だけ) を返す。"""
+    outside = _outside_code(text.splitlines())
+    starts = [position for position, (_, line) in enumerate(outside) if line.rstrip() == CONDITIONS_HEADING]
+    if not starts:
+        return 0, []
+    section: list[str] = []
+    for _, line in outside[starts[0] + 1 :]:
+        if line.startswith("## "):
+            break
+        section.append(line)
+    return len(starts), section
 
 
 def condition_numbers(text: str) -> list[int] | None:
     """「満たす条件」の節の、番号付きの list の番号を順に返す。節が無ければ None。
 
-    番号の行は、行の頭から `1. ` の形で書く。字下げした続きの行や、次の `## ` の見出しより後は数えない。
+    番号の行は、行の頭から `1. ` の形で書く。字下げした続きの行、code block の中、次の `## ` の見出しより後は数えない。
     """
-    lines = text.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.rstrip() == CONDITIONS_HEADING]
-    if not starts:
+    count, section = _conditions_section(text)
+    if count == 0:
         return None
-    numbers: list[int] = []
-    for line in lines[starts[0] + 1 :]:
-        if line.startswith("## "):
-            break
-        match = _CONDITION.match(line)
-        if match:
-            numbers.append(int(match.group(1)))
-    return numbers
+    return [int(match.group(1)) for match in (_CONDITION.match(line) for line in section) if match]
 
 
 def requirement_error(text: str) -> str | None:
     """要求の文書の「満たす条件」の形が決まりに合わなければ、理由を返す。"""
-    headings = sum(1 for line in text.splitlines() if line.rstrip() == CONDITIONS_HEADING)
-    if headings == 0:
+    count, section = _conditions_section(text)
+    if count == 0:
         return f"「{CONDITIONS_HEADING}」の節が無い"
-    if headings > 1:
-        return f"「{CONDITIONS_HEADING}」の節が {headings} つある"
+    if count > 1:
+        return f"「{CONDITIONS_HEADING}」の節が {count} つある"
+    for line in section:
+        if _NUMBER_LIKE.match(line) and not _CONDITION.match(line):
+            return f"番号の行の形が違う: {line.strip()!r} (行の頭から、半角の数字、点、空白の順に書く)"
     numbers = condition_numbers(text) or []
     if not numbers:
         return "「満たす条件」の節に、番号付きの条件が無い"

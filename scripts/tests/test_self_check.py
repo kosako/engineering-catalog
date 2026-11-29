@@ -166,6 +166,44 @@ class RequirementErrorTest(unittest.TestCase):
         text = "## 満たす条件\n\n2. 条件\n3. 条件\n"
         self.assertIn("[2, 3]", self_check.requirement_error(text))
 
+    def test_numbers_in_code_block_are_not_counted(self) -> None:
+        # code block の中の番号だけでは、条件があることにならない。
+        text = "## 満たす条件\n\n```text\n1. 例\n```\n\n## 確かめ方\n"
+        self.assertIn("番号付きの条件が無い", self_check.requirement_error(text))
+        self.assertEqual(self_check.condition_numbers(text), [])
+
+    def test_heading_in_code_block_is_not_counted(self) -> None:
+        text = REQUIREMENT + "\n~~~markdown\n## 満たす条件\n\n1. 例\n~~~\n"
+        self.assertIsNone(self_check.requirement_error(text))
+        self.assertEqual(self_check.condition_numbers(text), [1, 2, 3])
+
+    def test_heading_only_in_code_block_is_missing(self) -> None:
+        text = "```\n## 満たす条件\n\n1. 例\n```\n"
+        self.assertIn("節が無い", self_check.requirement_error(text))
+
+    def test_code_block_inside_section_is_skipped(self) -> None:
+        text = "## 満たす条件\n\n1. 条件\n\n```\n5. 例\n```\n\n2. 条件\n"
+        self.assertIsNone(self_check.requirement_error(text))
+        self.assertEqual(self_check.condition_numbers(text), [1, 2])
+
+    def test_full_width_number_fails(self) -> None:
+        text = "## 満たす条件\n\n１. 条件\n"
+        self.assertIn("番号の行の形が違う", self_check.requirement_error(text))
+        self.assertEqual(self_check.condition_numbers(text), [])
+
+    def test_number_without_space_fails(self) -> None:
+        text = "## 満たす条件\n\n1. 条件\n2.条件\n"
+        self.assertIn("番号の行の形が違う", self_check.requirement_error(text))
+
+    def test_full_width_dot_fails(self) -> None:
+        text = "## 満たす条件\n\n1．条件\n"
+        self.assertIn("番号の行の形が違う", self_check.requirement_error(text))
+
+    def test_two_digit_numbers_pass(self) -> None:
+        text = "## 満たす条件\n\n" + "".join(f"{n}. 条件\n" for n in range(1, 12))
+        self.assertIsNone(self_check.requirement_error(text))
+        self.assertEqual(self_check.condition_numbers(text), list(range(1, 12)))
+
 
 class RunRequirementsTest(unittest.TestCase):
     def _run(self, files: dict[str, str]) -> tuple[int, str]:
