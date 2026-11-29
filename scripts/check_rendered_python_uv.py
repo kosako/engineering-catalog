@@ -23,6 +23,10 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # PR でも run ごとの group になり、古い run を取り消せない。
 CONCURRENCY_GROUP = "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
 READ_ONLY = {"contents": "read"}
+# template が使ってよい runner。GitHub が用意する Ubuntu の label だけを許す (self-hosted runner は、label の名前から
+# は見分けられないので、許す側を決める。ci.hardened-workflow の 6)。private な repo を agent-tools #803 の手元の runner に
+# 向ける式を template に入れるときは、この一覧と確かめ方も合わせて直す。
+GITHUB_RUNNERS = {"ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"}
 # Dependabot の schedule.interval が受け付ける値 (cron は template では使わない)。
 INTERVALS = {"daily", "weekly", "monthly", "quarterly", "semiannually", "yearly"}
 
@@ -57,7 +61,8 @@ def check_ci(ci: object, head: str) -> list[str]:
         return errors + ["ci.yml: jobs が無い"]
     if not isinstance(jobs.get("test"), dict):
         errors.append("ci.yml: job test が無い (check の名前が変わる)")
-    uses_steps: list[dict] = []
+    # 部品は、必須の check になる job test の中で 1 回だけ呼ぶ。別の job に移ると、test が部品を動かさずに通りうる。
+    components_by_job: dict[str, list[str]] = {}
     for name, job in jobs.items():
         if not isinstance(job, dict):
             errors.append(f"ci.yml: job {name} が mapping でない")
@@ -65,12 +70,20 @@ def check_ci(ci: object, head: str) -> list[str]:
         errors.extend(_check_job(name, job))
         steps = job.get("steps")
         if isinstance(steps, list):
-            uses_steps.extend(s for s in steps if isinstance(s, dict) and isinstance(s.get("uses"), str))
-    components = [s for s in uses_steps if s["uses"].startswith(COMPONENT)]
-    if len(components) != 1:
-        errors.append(f"ci.yml: 部品 python-uv-ci を呼ぶ step が 1 つでない ({len(components)} 個)")
-    elif components[0]["uses"] != COMPONENT + head:
-        errors.append(f"ci.yml: 部品の pin が template の commit を指していない: {components[0]['uses']}")
+            components_by_job[name] = [
+                s["uses"]
+                for s in steps
+                if isinstance(s, dict) and isinstance(s.get("uses"), str) and s["uses"].startswith(COMPONENT)
+            ]
+    in_test = components_by_job.get("test", [])
+    elsewhere = sum(len(v) for k, v in components_by_job.items() if k != "test")
+    if len(in_test) != 1 or elsewhere:
+        errors.append(
+            f"ci.yml: 部品 python-uv-ci を呼ぶ step が、job test の中に 1 つだけではない"
+            f" (test に {len(in_test)} 個、ほかの job に {elsewhere} 個)"
+        )
+    elif in_test[0] != COMPONENT + head:
+        errors.append(f"ci.yml: 部品の pin が template の commit を指していない: {in_test[0]}")
     return errors
 
 
@@ -82,11 +95,11 @@ def _check_job(name: str, job: dict) -> list[str]:
     timeout = job.get("timeout-minutes")
     if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
         errors.append(f"ci.yml: job {name} に正の timeout-minutes が無い (ci.hardened-workflow の 4)")
-    # private な repo を agent-tools #803 の手元の runner に向ける式を template に入れるときは、この確かめも合わせて直す。
     runs_on = job.get("runs-on")
-    labels = runs_on if isinstance(runs_on, list) else [runs_on]
-    if not isinstance(runs_on, (str, list)) or any(not isinstance(x, str) or "self-hosted" in x for x in labels):
-        errors.append(f"ci.yml: job {name} の runner が GitHub の runner でない (ci.hardened-workflow の 6)")
+    if not isinstance(runs_on, str) or runs_on not in GITHUB_RUNNERS:
+        errors.append(
+            f"ci.yml: job {name} の runner が、GitHub が用意する Ubuntu の label でない (ci.hardened-workflow の 6)"
+        )
     steps = job.get("steps")
     if not isinstance(steps, list):
         return errors + [f"ci.yml: job {name} に steps が無い"]
