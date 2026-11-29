@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 from markdown_it import MarkdownIt
@@ -73,17 +74,25 @@ def _visible_lines(inline: Token) -> list[str]:
     return lines
 
 
-# 条件の文として数える文字 (allow-list)。半角と全角の英数字、ひらがな、カタカナ (半角を含む)、漢字。空に見える文字は
-# Unicode の分類では閉じられない (U+3164 は文字、U+2800 は記号に分類される) ので、数える側を決める。
-_WORD_CHAR = re.compile(
-    "[0-9A-Za-z\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff"
-    "\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\uff66-\uff9f]"
+# 条件の文として数える文字 (allow-list)。半角と全角の英数字と、Unicode の名前が次で始まる文字 (ひらがな、カタカナ、漢字)。
+# code point の帯では決めない。帯には結合の印や句読点が混ざり (U+3099、U+30FB)、拡張の漢字 (𠮷) は外れるため。空に見える
+# 文字 (U+3164 は文字、U+2800 は記号に分類される) も、名前で外れる。
+_ASCII_WORD = re.compile(r"[0-9A-Za-z]")
+_WORD_NAMES = (
+    "FULLWIDTH DIGIT ",
+    "FULLWIDTH LATIN CAPITAL LETTER ",
+    "FULLWIDTH LATIN SMALL LETTER ",
+    "HIRAGANA LETTER ",
+    "KATAKANA LETTER ",
+    "HALFWIDTH KATAKANA LETTER ",
+    "CJK UNIFIED IDEOGRAPH-",
+    "CJK COMPATIBILITY IDEOGRAPH-",
 )
 
 
 def _is_visible(char: str) -> bool:
-    """条件の文として数える文字か (_WORD_CHAR)。空白、幅の無い文字、空に見える文字だけでは、文があることにしない。"""
-    return bool(_WORD_CHAR.fullmatch(char))
+    """条件の文として数える文字か。空白、幅の無い文字、空に見える文字、記号、結合の印だけでは、文があることにしない。"""
+    return bool(_ASCII_WORD.fullmatch(char)) or unicodedata.name(char, "").startswith(_WORD_NAMES)
 
 
 def _has_content(inline: Token) -> bool:

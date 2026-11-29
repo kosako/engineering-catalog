@@ -138,12 +138,16 @@ class ParseConditionsTest(unittest.TestCase):
             "1. \u3164\n",  # HANGUL FILLER (Unicode では文字に分類される)
             "1. \u2800\n",  # BRAILLE PATTERN BLANK (Unicode では記号に分類される)
             "1. 、。\n",
+            "1. \u3099\n",  # 濁点の結合の印
+            "1. \u30fb\n",  # 中黒 (句読点)
+            "1. \uff9e\n",  # 半角の濁点
+            "1. ー\n",  # 長音の印だけ
         ):
             with self.subTest(body=body):
                 self.assert_stops(_section(body), "文が無い")
 
     def test_item_with_ascii_or_full_width_text_is_allowed(self) -> None:
-        for body in ("1. CI\n", "1. ＣＩ\n", "1. ｶﾀｶﾅ\n", "1. 条件\n"):
+        for body in ("1. CI\n", "1. ＣＩ\n", "1. ３\n", "1. ｶﾀｶﾅ\n", "1. 条件\n", "1. 𠮷\n", "1. あ\n"):
             with self.subTest(body=body):
                 self.assert_numbers(_section(body), [1])
 
