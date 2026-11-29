@@ -5,9 +5,9 @@ name: python-uv-ci
 description: uv で依存を入れ、ruff と pytest を走らせ、test の結果を JUnit XML で残す
 inputs:
   format-check:
-    description: "ruff format --check を走らせるか (true か false)"
+    description: "ruff format --check を走らせるか (true か false)。v0.2.0 から既定は true"
     required: false
-    default: "false"
+    default: "true"
   pytest-args:
     description: "pytest に渡す引数 (1 行で、空白で区切る。引用符は解釈しない)"
     required: false

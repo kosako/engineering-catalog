@@ -1,5 +1,5 @@
 # engineering-catalog の template python-uv が置いた file (docs/bundles/python-uv.md)。repo に固有の変更をしてよい。
-# copier update は、repo の変更を残して新しい版を当てる。
+# copier update は、repo の変更を残して新しい版を当てる。ただし部品の step は手で変えない (下の comment)。
 name: CI
 
 on:
@@ -29,5 +29,10 @@ jobs:
         with:
           persist-credentials: false
       # engineering-catalog の部品。pin は、この file を置いた template の版と同じ commit を指す。更新は Dependabot が
-      # 出す。入力は docs/bundles/python-uv.md を見る (例: with: に format-check: "true")。
+      # 出す。入力は Copier の質問の答えで変え、この step に with: を手で足さない。pin の行は版ごとに変わるので、すぐ下に
+      # 足した行は copier update のたびに競合する (docs/bundles/python-uv.md)。
       - uses: kosako/engineering-catalog/actions/python-uv-ci@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
+{%- if not format_check %}
+        with:
+          format-check: "false"
+{%- endif %}

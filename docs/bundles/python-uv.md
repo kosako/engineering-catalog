@@ -1,7 +1,7 @@
 # python-uv (Python + uv)
 
 - 層: stack ごとの組み合わせ
-- 状態: v0.1.0 で入れる
+- 状態: v0.1.0 で入れ、v0.2.0 で整形の検査を既定で走らせるようにした
 
 ## 当てはまる repo
 
@@ -13,8 +13,8 @@
 
 | 部品 | 置き場 | 中身 | 入る Issue |
 | --- | --- | --- | --- |
-| composite action `python-uv-ci` | `actions/python-uv-ci/` | uv を入れる、`uv sync --locked`、`ruff check`、`ruff format --check` (入力で選ぶ)、pytest、結果の JUnit XML を残す | #6 |
-| Copier の template `python-uv` | `templates/python-uv/` | 呼ぶ側の `ci.yml` (job の枠と checkout、部品を呼ぶ 1 行)、`dependabot.yml`、ruff の共通の規則 `ruff-base.toml` | #7 |
+| composite action `python-uv-ci` | `actions/python-uv-ci/` | uv を入れる、`uv sync --locked`、`ruff check`、`ruff format --check` (既定で走らせる。入力で外せる)、pytest、結果の JUnit XML を残す | #6 |
+| Copier の template `python-uv` | `templates/python-uv/` | 呼ぶ側の `ci.yml` (job の枠と checkout、部品を呼ぶ step)、`dependabot.yml`、ruff の共通の規則 `ruff-base.toml` | #7 |
 
 product の repo では、部品は `ci.yml` の step から 40 桁の SHA で pin して呼びます。更新は Dependabot が届けます。
 template で置いた file の更新は、agent が `copier update` を走らせて PR にします。
@@ -29,6 +29,7 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 | [deps.update-automation](../requirements/deps.update-automation.md) の 2〜4 | template の `dependabot.yml` が、`github-actions` と `uv` を見て、cooldown と groups を持つ |
 | [quality.lint-format](../requirements/quality.lint-format.md) の 1、2 | 部品が `uv run ruff check` を走らせる。ruff は repo の `uv.lock` の版で動くので、手元と CI で同じ版になる |
 | quality.lint-format の 3 | template が `ruff-base.toml` を置き、repo の `pyproject.toml` が `extend` で読む (下の「最初に 1 回だけすること」) |
+| quality.lint-format の 4 | 部品が、既定で `uv run ruff format --check` を走らせる。見送るときは、template の質問 `format_check` の答えを false にする (下の「部品の入力の変え方」) |
 | [testing.ci-test-evidence](../requirements/testing.ci-test-evidence.md) の 1、2 | 部品が `uv run pytest` を走らせ、結果を JUnit XML で artifact に残す (14 日、失敗した run でも) |
 | testing.ci-test-evidence の 3 | pytest は、test が 0 件だと終了 code 5 で失敗する (pytest 9.2.0 で確かめた)。CI が落ちる |
 | testing.ci-test-evidence の 4 | pytest は、全部 skip でも成功で終わる (同じく確かめた)。後で作る点検が JUnit XML を読んで見る |
@@ -37,13 +38,47 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 
 | 入力 | 既定 | 何を変えるか |
 | --- | --- | --- |
-| `format-check` | `false` | `ruff format --check` を走らせるか |
+| `format-check` | `true` (v0.1.0 は `false`) | `ruff format --check` を走らせるか |
 | `pytest-args` | `-q` | pytest に渡す引数 |
 
 uv の版は入力にせず、部品の中で固定します。全部の repo が同じ版の uv で動きます。
 
 test の結果は `${{ runner.temp }}/python-uv-ci/junit.xml` に書き、artifact `python-uv-ci-junit-<job の名前>` として 14 日
 残します。同じ job を matrix で並べると artifact の名前がぶつかるので、その使い方にはまだ対応していません。
+
+## 部品の入力の変え方
+
+template で置いた `ci.yml` では、部品の入力を Copier の質問の答えで変えます。部品の step に `with:` を手で足しません。
+部品の pin の行は版ごとに変わるので、そのすぐ下に手で足した行は、`copier update` のたびに競合します (Copier 9.19.1 で
+確かめた)。答えから template が書いた行なら、競合しません。
+
+| 質問 | 既定 | 答えで変わること |
+| --- | --- | --- |
+| `format_check` | `true` | false にすると、部品の step に `with: format-check: "false"` を書き、整形の検査を見送る |
+
+`pytest-args` には、まだ質問がありません。変えたい repo が出たら、engineering-catalog に質問を足した版を出してから使います。
+
+### 整形の検査を見送る
+
+整形がすぐにそろえられない repo は、答えを false にして当て、外す理由と見直す時期を記録します
+([要求の README](../requirements/README.md#外すときの記録の置き場))。
+
+```sh
+uvx --from copier==9.19.1 copier update --defaults --vcs-ref <今の版> --data format_check=false
+```
+
+質問の無い版 (v0.1.0) で当てた repo は、新しい版を取り込む前に見送りを入れることがあります。たとえば、Dependabot が
+新しい版の PR を出し、整形の検査で CI が落ちたときです。そのときは、新しい版を答え false で当てた出力から、部品の step の
+`with:` の 2 行をそのまま写した PR を先に入れます。1 文字でも違うと、後の `copier update` で競合します。写した後の
+`copier update` では、答えを false にして当てます。
+
+```sh
+# 写す元を、repo の外の空の directory に描く
+uvx --from copier==9.19.1 copier copy --vcs-ref <新しい版> --defaults --data format_check=false gh:kosako/engineering-catalog <空の directory>
+```
+
+見送りを外すときは、整形をそろえてから、答えを true にして当てます (`--data format_check=true`)。`with:` の 2 行が
+消えます。
 
 ## template の当て方と更新
 
@@ -52,11 +87,16 @@ template は、engineering-catalog の tag を指定して当てます。tag の
 
 ```sh
 # 最初に当てる (template から作っていない repo では、既にある file を上書きするので、差分を PR で見る)
-uvx --from copier==9.19.1 copier copy --vcs-ref v0.1.0 --defaults --overwrite gh:kosako/engineering-catalog .
+uvx --from copier==9.19.1 copier copy --vcs-ref v0.2.0 --defaults --overwrite gh:kosako/engineering-catalog .
 
-# 新しい版を当てる (repo で足した変更は残る。ぶつかった所には印が入るので、PR で直す)
-uvx --from copier==9.19.1 copier update --defaults
+# 新しい版を当てる。版は、Dependabot が部品の pin を上げた版にする (ci.yml の pin の comment)
+uvx --from copier==9.19.1 copier update --defaults --vcs-ref <Dependabot が上げた版>
 ```
+
+- `copier update` では、Dependabot が上げた版を `--vcs-ref` で指します。指さないと、一番新しい tag まで上がります。
+  cooldown で待っている版まで先に入り、部品の pin が Dependabot の版とずれます。
+- repo で足した変更は残ります。ぶつかった所には印 (`<<<<<<<`) が入ります。Copier はぶつかっても exit 0 で終わるので、
+  当てた後に `git status --short` で `UU` の file が無いかを確かめ、あれば直してから PR にします。
 
 - template は `--trust` なしで動きます。任意の command を走らせる機能 (Jinja の拡張、`_tasks`、`_migrations`) を使って
   いないためです。

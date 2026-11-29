@@ -11,3 +11,10 @@ template:
   choices:
     - python-uv
   default: python-uv
+
+# 部品の入力は、ci.yml に手で書かず、質問の答えで template に書かせる。手で足した行は、版ごとに変わる部品の pin の行の
+# すぐ下に来るので、copier update のたびに競合する。
+format_check:
+  type: bool
+  help: 整形の検査 (ruff format --check) を走らせるか。見送るときは false にし、理由と見直す時期を product の記録に書く
+  default: true

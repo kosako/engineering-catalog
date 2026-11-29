@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """template python-uv を当てた結果を、YAML として読んで確かめる (engineering-catalog の CI で使う)。
 
-usage: check_rendered_python_uv.py <template を当てた directory> <部品の pin が指すべき 40 桁の SHA>
+usage: check_rendered_python_uv.py <template を当てた directory> <部品の pin が指すべき 40 桁の SHA> <true|false>
+
+3 つ目の引数は、質問 format_check の答えとして当てた値。.copier-answers.yml の答えがこれと同じかを見て、ci.yml の
+期待値もこの値で選ぶ (答えだけから選ぶと、質問の既定が誤って変わっても気づけないため)。
 
 確かめることは 2 つ。
 - 要求 ci.hardened-workflow と deps.update-automation の条件に当たる値 (docs/requirements/)。外れたときに、どの条件
@@ -163,7 +166,7 @@ def check_dependabot(config: object) -> list[str]:
     return errors
 
 
-def check_answers(answers: object) -> list[str]:
+def check_answers(answers: object, format_check: bool) -> list[str]:
     if not isinstance(answers, dict):
         return [".copier-answers.yml: 中身が mapping でない"]
     errors: list[str] = []
@@ -171,6 +174,11 @@ def check_answers(answers: object) -> list[str]:
         errors.append(".copier-answers.yml: template が python-uv でない")
     if not answers.get("_commit"):
         errors.append(".copier-answers.yml: _commit (当てた版) が無い")
+    if answers.get("format_check") is not format_check:
+        errors.append(
+            f".copier-answers.yml: format_check が当てた答え ({str(format_check).lower()}) と違う:"
+            f" {answers.get('format_check')!r}"
+        )
     return errors
 
 
@@ -203,7 +211,11 @@ EXPECTED_DEPENDABOT = {
 }
 
 
-def expected_ci(head: str) -> dict:
+def expected_ci(head: str, format_check: bool) -> dict:
+    # 整形の検査を見送るときだけ、部品の step に入力を書く (質問 format_check の答えが false)。
+    component: dict = {"uses": COMPONENT + head}
+    if not format_check:
+        component["with"] = {"format-check": "false"}
     return {
         "name": "CI",
         "on": {"pull_request": None, "push": {"branches": ["main"]}},
@@ -215,7 +227,7 @@ def expected_ci(head: str) -> dict:
                 "timeout-minutes": 15,
                 "steps": [
                     {"uses": CHECKOUT, "with": {"persist-credentials": False}},
-                    {"uses": COMPONENT + head},
+                    component,
                 ],
             }
         },
@@ -247,11 +259,11 @@ def _differences(actual: object, expected: object, where: str) -> list[str]:
     return []
 
 
-def check_ci_snapshot(ci: object, head: str) -> list[str]:
+def check_ci_snapshot(ci: object, head: str, format_check: bool) -> list[str]:
     """template が描いたそのままの ci.yml が、決めた中身と丸ごと同じかを見る。"""
     if not isinstance(ci, dict):
         return []  # check_ci が知らせる
-    return [f"ci.yml (決めた中身と違う): {d}" for d in _differences(ci, expected_ci(head), "ci")]
+    return [f"ci.yml (決めた中身と違う): {d}" for d in _differences(ci, expected_ci(head, format_check), "ci")]
 
 
 def check_dependabot_snapshot(config: object) -> list[str]:
@@ -289,12 +301,15 @@ def _load(path: Path) -> tuple[object, str | None]:
         return None, f"{path.name}: 読めない: {error}"
 
 
-def run(root: Path, head: str) -> list[str]:
+def run(root: Path, head: str, format_check: bool) -> list[str]:
     errors: list[str] = []
     checks = (
-        (root / ".github/workflows/ci.yml", lambda data: check_ci(data, head) + check_ci_snapshot(data, head)),
+        (
+            root / ".github/workflows/ci.yml",
+            lambda data: check_ci(data, head) + check_ci_snapshot(data, head, format_check),
+        ),
         (root / ".github/dependabot.yml", lambda data: check_dependabot(data) + check_dependabot_snapshot(data)),
-        (root / ".copier-answers.yml", check_answers),
+        (root / ".copier-answers.yml", lambda data: check_answers(data, format_check)),
     )
     for path, check in checks:
         data, error = _load(path)
@@ -306,10 +321,10 @@ def run(root: Path, head: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or not FULL_SHA.fullmatch(argv[1]):
-        print("usage: check_rendered_python_uv.py <directory> <40 桁の SHA>", file=sys.stderr)
+    if len(argv) != 3 or not FULL_SHA.fullmatch(argv[1]) or argv[2] not in ("true", "false"):
+        print("usage: check_rendered_python_uv.py <directory> <40 桁の SHA> <true|false>", file=sys.stderr)
         return 2
-    errors = run(Path(argv[0]), argv[1])
+    errors = run(Path(argv[0]), argv[1], argv[2] == "true")
     for error in errors:
         print(f"::error::{error}")
     if errors:
