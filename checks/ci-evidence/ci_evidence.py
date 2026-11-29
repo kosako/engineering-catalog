@@ -50,10 +50,13 @@ COMPONENT = "kosako/engineering-catalog/actions/python-uv-ci@"
 COMPONENT_ACTION = "actions/python-uv-ci/action.yml"
 REQUIREMENTS_DIR = "docs/requirements"
 RECORD = ".github/engineering-catalog.yaml"
+CI_WORKFLOW = ".github/workflows/ci.yml"
 TEST_CHECK = "test"
 ARTIFACT = "python-uv-ci-junit-test"
 RETENTION = timedelta(days=14)
 RETENTION_SLACK = timedelta(hours=1)
+# artifact が、採った check の回で作られたかを見るときの余裕 (時刻の丸めと、upload の終わりの遅れ)。
+ATTEMPT_SLACK = timedelta(minutes=2)
 MAX_JSON = 20 * 1024 * 1024
 MAX_ZIP = 20 * 1024 * 1024
 MAX_XML = 20 * 1024 * 1024
@@ -358,6 +361,7 @@ class Evidence:
     check_conclusion: str | None = None
     run_id: int | None = None
     run_head: str | None = None
+    run_from_ci: bool = False  # run が .github/workflows/ci.yml から動いたか
     artifact: dict | None = None
     usable: bool = False  # artifact を、見る commit の終わった run の証跡として使えるか
     junit: dict | None = None
@@ -442,6 +446,7 @@ def collect_evidence(api: GhApi, repo: str, sha: str) -> Evidence:
         run = matched[0]
         evidence.run_id = run.get("id")
         evidence.run_head = run.get("head_sha")
+        evidence.run_from_ci = run.get("path") == CI_WORKFLOW
         artifacts = get_all(api, f"repos/{repo}/actions/runs/{evidence.run_id}/artifacts", "artifacts")
         named = [a for a in artifacts if isinstance(a, dict) and a.get("name") == ARTIFACT]
         if len(named) > 1:
@@ -454,9 +459,11 @@ def collect_evidence(api: GhApi, repo: str, sha: str) -> Evidence:
         workflow_run = artifact.get("workflow_run") or {}
         evidence.usable = (
             evidence.check_status == "completed"
+            and evidence.run_from_ci
             and evidence.run_head == sha
             and workflow_run.get("head_sha") == sha
             and workflow_run.get("id") == evidence.run_id
+            and _made_during(artifact, check)
         )
         if not evidence.usable or artifact.get("expired"):
             return evidence
@@ -482,6 +489,15 @@ def _parse_time(value: object) -> datetime | None:
         return None
 
 
+def _made_during(artifact: dict, check: dict) -> bool:
+    """artifact が、採った check (最新の回) が動いていた間に作られたか。やり直す前の回の artifact を使わないため。"""
+    created = _parse_time(artifact.get("created_at"))
+    started, completed = _parse_time(check.get("started_at")), _parse_time(check.get("completed_at"))
+    if created is None or started is None or completed is None:
+        return False
+    return started - ATTEMPT_SLACK <= created <= completed + ATTEMPT_SLACK
+
+
 def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, tuple[str, str]]:
     """testing.ci-test-evidence の 1〜5 を判定する。どの版でも同じ証跡を使う。"""
     broken = bool(evidence.problems)
@@ -490,6 +506,8 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
         result[1] = (ERROR, "check を読めない") if broken else (UNKNOWN, f"check {TEST_CHECK} が無い")
     elif evidence.check_status != "completed":
         result[1] = (UNKNOWN, f"check {TEST_CHECK} が終わっていない ({evidence.check_status})")
+    elif not evidence.run_from_ci:
+        result[1] = (UNKNOWN, f"check {TEST_CHECK} の run が {CI_WORKFLOW} から動いていない")
     elif not product.check_reflects:
         result[1] = (UNKNOWN, f"check {TEST_CHECK} の成否を、部品の結果とみなせない ({product.check_reason})")
     elif evidence.check_conclusion == "success":
@@ -510,7 +528,7 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
         else:
             result[2] = (FAIL, f"run に artifact {ARTIFACT} が無い")
     elif not evidence.usable:
-        result[2] = (UNKNOWN, "見る commit の、終わった run の artifact でない (証跡に使わない)")
+        result[2] = (UNKNOWN, "見る commit の ci.yml の、最新の回の終わった run の artifact でない (証跡に使わない)")
     elif artifact.get("expired"):
         result[2] = (UNKNOWN, "artifact の保存期間 (14 日) が過ぎた")
     else:
@@ -527,7 +545,7 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
         if broken:
             reason = (ERROR, "test の結果を読めない")
         elif artifact is not None and not evidence.usable:
-            reason = (UNKNOWN, "見る commit の、終わった run の test の結果が無い")
+            reason = (UNKNOWN, "見る commit の ci.yml の、最新の回の終わった run の test の結果が無い")
         else:
             reason = (UNKNOWN, "test の結果が無い (artifact が無いか、期限が過ぎた)")
         result[3] = reason
@@ -622,10 +640,16 @@ def build_report(
         adopted = tags[-1] if tags else None
         if adopted is None:
             notes.append(f"部品の pin {product.pin[:7]} に当たる版の tag が無い (版が分からない)")
+    if product.pin is not None and adopted is None:
+        # 版の分からない部品は、入力の扱いも check の意味も分からない。どちらも pass の根拠にしない。
+        product.check_reflects = False
+        product.check_reason = "部品の pin の版が分からない"
     if product.answers_commit and adopted and product.answers_commit != adopted:
         notes.append(f"template の版 ({product.answers_commit}) と部品の pin の版 ({adopted}) が違う (copier update の前など)")
 
-    if product.format_set:
+    if adopted is None:
+        runs_format = None  # 版の分からない部品が入力をどう扱うかは分からない
+    elif product.format_set:
         runs_format = product.format_input  # 式などで読めなければ None (既定に戻さない)
     else:
         runs_format = catalog.component_default(adopted) if adopted else None

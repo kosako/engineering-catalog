@@ -173,6 +173,8 @@ def product_api(
     run_head: str = SHA,
     remote_tags: list[str] | None = None,
     size: int | None = None,
+    run_path: str = ".github/workflows/ci.yml",
+    artifact_created: datetime | None = None,
 ) -> FakeApi:
     api = FakeApi()
     base = f"repos/{REPO}/contents"
@@ -181,9 +183,19 @@ def product_api(
         api.json[f"{base}/.copier-answers.yml?ref={SHA}"] = _content(answers)
     if record is not None:
         api.json[f"{base}/.github/engineering-catalog.yaml?ref={SHA}"] = _content(record)
-    check = {"head_sha": SHA, "status": status, "conclusion": conclusion, "check_suite": {"id": 7}}
+    check = {
+        "head_sha": SHA,
+        "status": status,
+        "conclusion": conclusion,
+        "check_suite": {"id": 7},
+        "started_at": (CREATED - timedelta(minutes=1)).strftime(TIME_FORMAT),
+        "completed_at": (CREATED + timedelta(seconds=10)).strftime(TIME_FORMAT),
+    }
     api.json[page(CHECKS)] = {"total_count": 1, "check_runs": [check]}
-    runs = [{"id": 11, "check_suite_id": 6, "head_sha": SHA}, {"id": 12, "check_suite_id": 7, "head_sha": run_head}]
+    runs = [
+        {"id": 11, "check_suite_id": 6, "head_sha": SHA, "path": "dynamic/dependabot/dependabot-updates"},
+        {"id": 12, "check_suite_id": 7, "head_sha": run_head, "path": run_path},
+    ]
     api.json[page(RUNS)] = {"total_count": 2, "workflow_runs": runs}
     zip_bytes = zip_data if zip_data is not None else junit_zip(2329, 0)
     artifact = {
@@ -191,8 +203,8 @@ def product_api(
         "name": "python-uv-ci-junit-test",
         "expired": expired,
         "size_in_bytes": len(zip_bytes) if size is None else size,
-        "created_at": CREATED.strftime(TIME_FORMAT),
-        "expires_at": (CREATED + timedelta(days=retention_days, seconds=-1)).strftime(TIME_FORMAT),
+        "created_at": (artifact_created or CREATED).strftime(TIME_FORMAT),
+        "expires_at": ((artifact_created or CREATED) + timedelta(days=retention_days, seconds=-1)).strftime(TIME_FORMAT),
         "workflow_run": {"id": 12, "head_sha": run_head},
     }
     api.json[page(ARTIFACTS)] = {"total_count": 1, "artifacts": [artifact]}
@@ -381,6 +393,28 @@ class FindingsTest(CheckerTestCase):
         code, out, _ = self.check(api)
         self.assertEqual(code, 0, out)
         self.assertIn("pass (2329 件)", self.row(out, "testing.ci-test-evidence 3"))
+
+    def test_run_from_other_workflow_does_not_pass(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), run_path=".github/workflows/other.yml")
+        _, out, _ = self.check(api)
+        self.assertIn("ci.yml から動いていない", self.row(out, "testing.ci-test-evidence 1"))
+        for number in ("2", "3", "4"):
+            self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
+        self.assertNotIn("pass", self.row(out, "quality.lint-format 4"))
+
+    def test_artifact_from_earlier_attempt_does_not_pass(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), artifact_created=CREATED - timedelta(hours=3))
+        _, out, _ = self.check(api)
+        for number in ("2", "3", "4"):
+            self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
+        self.assertIn("最新の回", self.row(out, "testing.ci-test-evidence 2"))
+
+    def test_unknown_pin_does_not_pass_lint4(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml("d" * 40, '"true"')))
+        self.assertEqual(code, 1, out)
+        row = self.row(out, "quality.lint-format 4")
+        self.assertNotIn("pass", row)
+        self.assertIn("部品の pin の版が分からない", self.row(out, "testing.ci-test-evidence 1"))
 
     def test_unread_pages_do_not_pass(self) -> None:
         api = product_api(ci_yml(self.shas["v0.2.0"]))
