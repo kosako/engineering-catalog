@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 from markdown_it import MarkdownIt
@@ -73,9 +74,22 @@ def _visible_lines(inline: Token) -> list[str]:
     return lines
 
 
+def _is_visible(char: str) -> bool:
+    """画面に形の出る文字か。Unicode の文字、数字、句読点、記号 (category が L、N、P、S) だけを数える。
+
+    空白、改行、制御文字、幅の無い文字 (U+200B など)、結合の記号だけでは、文があることにしない。
+    """
+    return unicodedata.category(char)[0] in "LNPS"
+
+
 def _has_content(inline: Token) -> bool:
-    """段落に、画面に出る中身 (空白でない文字) があるか。行の中の code は、区切りの backtick を除いた中身で見る。"""
-    return any(child.content.strip() for child in inline.children or [] if child.type in ("text", "code_inline"))
+    """段落に、画面に出る中身があるか。行の中の code は、区切りの backtick を除いた中身で見る。"""
+    return any(
+        _is_visible(char)
+        for child in inline.children or []
+        if child.type in ("text", "code_inline")
+        for char in child.content
+    )
 
 
 def _lint(lines: list[str]) -> str | None:

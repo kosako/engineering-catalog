@@ -127,6 +127,12 @@ class ParseConditionsTest(unittest.TestCase):
         # 画面では空白だけの code の項目になる。区切りの backtick は文に数えない。
         self.assert_stops(_section("1. ` `\n"), "文が無い")
 
+    def test_item_with_only_invisible_characters_stops(self) -> None:
+        # 文字参照の U+200B (幅の無い空白) や、改行しない空白だけでは、画面に文が出ない。
+        for body in ("1. &#8203;\n", "1. \u200b\n", "1. &nbsp;\n", "1. `\u200b`\n", "1. \u0301\n"):
+            with self.subTest(body=body):
+                self.assert_stops(_section(body), "文が無い")
+
     def test_item_with_code_only_is_allowed(self) -> None:
         self.assert_numbers(_section("1. `format-check`\n"), [1])
 
