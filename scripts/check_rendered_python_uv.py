@@ -3,7 +3,12 @@
 
 usage: check_rendered_python_uv.py <template を当てた directory> <部品の pin が指すべき 40 桁の SHA>
 
-確かめる値は、要求 ci.hardened-workflow と deps.update-automation の条件に当たるもの (docs/requirements/)。
+確かめることは 2 つ。
+- 要求 ci.hardened-workflow と deps.update-automation の条件に当たる値 (docs/requirements/)。外れたときに、どの条件
+  かが分かる。
+- template が描いたそのままの出力が、決めた形と同じであること (key の集まり、job の数、step の並び)。key が 1 つ
+  増えても止まるので、部品の step に if や continue-on-error を足す、Dependabot の PR の数を 0 にする、といった
+  抜けも通らない。product が後から足す変更は、この確かめの対象ではない。
 文字列の検索ではなく、YAML の構造と値で見る (comment に同じ文字列があっても通らない)。
 
 PyYAML が要る。CI では `uv run --no-project --with pyyaml==6.0.2 -- python ...` で入れる。
@@ -170,6 +175,67 @@ def check_answers(answers: object) -> list[str]:
     return errors
 
 
+def _keys(mapping: dict) -> set[str]:
+    # PyYAML は YAML 1.1 の規則で、key の on を True と読むので、名前に戻して比べる。
+    return {"on" if key is True else str(key) for key in mapping}
+
+
+def check_ci_shape(ci: object, head: str) -> list[str]:
+    """template が描いたそのままの ci.yml が、決めた形と同じかを見る。"""
+    if not isinstance(ci, dict):
+        return []  # check_ci が知らせる
+    errors: list[str] = []
+    if _keys(ci) != {"name", "on", "permissions", "concurrency", "jobs"}:
+        errors.append(f"ci.yml (形): top level の key が決めた形と違う: {sorted(_keys(ci))}")
+    jobs = ci.get("jobs")
+    if not isinstance(jobs, dict) or _keys(jobs) != {"test"}:
+        return errors + ["ci.yml (形): job が test の 1 つだけでない"]
+    test = jobs["test"]
+    if not isinstance(test, dict) or _keys(test) != {"runs-on", "timeout-minutes", "steps"}:
+        return errors + ["ci.yml (形): job test の key が決めた形と違う (if や continue-on-error などが足されている)"]
+    steps = test["steps"]
+    if not isinstance(steps, list) or len(steps) != 2:
+        return errors + ["ci.yml (形): job test の step が、checkout と部品の 2 つでない"]
+    checkout, component = steps
+    if (
+        not isinstance(checkout, dict)
+        or _keys(checkout) != {"uses", "with"}
+        or not str(checkout.get("uses", "")).startswith("actions/checkout@")
+        or checkout.get("with") != {"persist-credentials": False}
+    ):
+        errors.append("ci.yml (形): 1 つ目の step が、credential を残さない checkout だけになっていない")
+    if not isinstance(component, dict) or _keys(component) != {"uses"} or component.get("uses") != COMPONENT + head:
+        errors.append("ci.yml (形): 2 つ目の step が、部品を呼ぶだけの step になっていない (if や continue-on-error を含む)")
+    return errors
+
+
+def check_dependabot_shape(config: object) -> list[str]:
+    """template が描いたそのままの dependabot.yml が、決めた形と同じかを見る。"""
+    if not isinstance(config, dict):
+        return []  # check_dependabot が知らせる
+    errors: list[str] = []
+    if _keys(config) != {"version", "updates"}:
+        errors.append(f"dependabot.yml (形): top level の key が決めた形と違う: {sorted(_keys(config))}")
+    updates = config.get("updates")
+    if not isinstance(updates, list) or len(updates) != 2:
+        return errors + ["dependabot.yml (形): updates が uv と github-actions の 2 つでない"]
+    expected = {"package-ecosystem", "directory", "schedule", "cooldown", "groups"}
+    for update in updates:
+        if not isinstance(update, dict) or _keys(update) != expected:
+            name = update.get("package-ecosystem") if isinstance(update, dict) else "?"
+            errors.append(
+                f"dependabot.yml (形): {name} の key が決めた形と違う (open-pull-requests-limit や ignore などが足されている)"
+            )
+            continue
+        if not isinstance(update["schedule"], dict) or _keys(update["schedule"]) != {"interval"}:
+            errors.append(f"dependabot.yml (形): {update['package-ecosystem']} の schedule が interval だけでない")
+        if not isinstance(update["cooldown"], dict) or _keys(update["cooldown"]) != {"default-days"}:
+            errors.append(f"dependabot.yml (形): {update['package-ecosystem']} の cooldown が default-days だけでない")
+        if not isinstance(update["groups"], dict) or _keys(update["groups"]) != {"minor-and-patch", "security"}:
+            errors.append(f"dependabot.yml (形): {update['package-ecosystem']} の groups が決めた 2 つでない")
+    return errors
+
+
 def _load(path: Path) -> tuple[object, str | None]:
     try:
         with path.open(encoding="utf-8") as handle:
@@ -181,8 +247,8 @@ def _load(path: Path) -> tuple[object, str | None]:
 def run(root: Path, head: str) -> list[str]:
     errors: list[str] = []
     checks = (
-        (root / ".github/workflows/ci.yml", lambda data: check_ci(data, head)),
-        (root / ".github/dependabot.yml", check_dependabot),
+        (root / ".github/workflows/ci.yml", lambda data: check_ci(data, head) + check_ci_shape(data, head)),
+        (root / ".github/dependabot.yml", lambda data: check_dependabot(data) + check_dependabot_shape(data)),
         (root / ".copier-answers.yml", check_answers),
     )
     for path, check in checks:
