@@ -45,18 +45,18 @@ exceptions:
     condition: 4
     decision: defer
     reason: 既存の file の整形を、ほかの変更と別の PR に分けるため
-    review_when: 次の四半期の初め
+    review_when: 2027-03-31
     issue: 123
 ```
 
 | 項目 | 中身 |
 | --- | --- |
 | `schema_version` | この形の版。今は `1` |
-| `requirement` | 要求の ID (この directory の file の名前) |
+| `requirement` | 要求の ID。この directory の file の名前から `.md` を除いたもの (例: `quality.lint-format`) |
 | `condition` | 外す条件の番号 (要求の文書の「満たす条件」の番号) |
 | `decision` | 今は `defer` (今はやらず、後でやる) だけ。ほかの値は、要るときに足す |
 | `reason` | 外す理由を 1 行で |
-| `review_when` | いつ見直すかを 1 行で (日付でも、出来事でもよい) |
+| `review_when` | いつ見直すかを 1 行で。日付か、後から読んでも 1 つに決まる出来事で書く (「次の四半期」のように、読む時期で指す先が変わる書き方はしない) |
 | `issue` | 戻す作業の Issue の番号 (同じ repo の Issue)。`defer` では必ず書く |
 
 - 最初の例外が出たときに作ります。例外が無くなったら、その項目を消します。何も残らなければ、file も消します。
