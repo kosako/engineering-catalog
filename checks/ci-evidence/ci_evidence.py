@@ -547,6 +547,11 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
             reason = (ERROR, "test の結果を読めない")
         elif artifact is not None and not evidence.usable:
             reason = (UNKNOWN, "見る commit の ci.yml の、最新の回の終わった run の test の結果が無い")
+        # run が無い・終わっていないときは、条件 2 と同じ理由にする (artifact の有無の話にしない)。
+        elif evidence.run_id is None:
+            reason = (UNKNOWN, "この commit の run が無い")
+        elif evidence.check_status != "completed":
+            reason = (UNKNOWN, "run が終わっていない")
         else:
             reason = (UNKNOWN, "test の結果が無い (artifact が無いか、期限が過ぎた)")
         result[3] = reason
