@@ -1,0 +1,16 @@
+# CI の step「Audit the rendered files」だけが渡す zizmor の設定 (#4)。repo の root に置かないので、ほかの zizmor の
+# 呼び出しは読まない。
+#
+# engineering-catalog の CI では、template をこの run の commit から描く。描いた ci.yml の部品の pin の行 (36 行目) は、
+# 次の 2 つの理由で所見になる。product に当てるときは、tag の commit と版の名前が入るので、どちらも出ない。
+# - PR の run の commit は merge 用の commit で、repo の履歴に無い (impostor-commit)。
+# - 版の comment が、版の名前でなく短い SHA になる (ref-version-mismatch)。
+# そこで、この行のこの 2 つの監査だけを外す。ほかの行 (checkout の pin) と、ほかの監査はそのまま見る。template の行が
+# ずれると、外す行と合わなくなって所見が出る。そのときは、描いた ci.yml の部品の pin の行に合わせて直す。
+rules:
+  impostor-commit:
+    ignore:
+      - ci.yml:36
+  ref-version-mismatch:
+    ignore:
+      - ci.yml:36
