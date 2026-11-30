@@ -43,12 +43,7 @@ docs では engineering-catalog か Engineering Catalog と書き、「catalog�
 
 ## 確かめ方
 
-この repo の CI (`self-check`) と同じ検査を、手元では次のように走らせます。
-
-```sh
-python3 -I -B -m unittest discover -s scripts/tests -v
-python3 -I -B scripts/self_check.py
-```
+この repo の CI (`self-check`) と同じ検査を、手元で走らせる command は [AGENTS.md](AGENTS.md#確かめ方) にあります。
 
 ## License
 

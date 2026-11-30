@@ -1,0 +1,19 @@
+# CI の step「Check that the audit rejects broken pins」が zizmor にかける、わざと壊した見本 (#4)。動かす workflow では
+# ない。.github/workflows の外に置くので、GitHub は動かさず、Dependabot も読まない。zizmor が次の 2 つを落とすことを確かめる。
+name: broken-pins
+on: push
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # tag で参照している (監査 unpinned-uses が落とす)。
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # SHA は v7.0.1 の commit で、comment の版と食い違う (監査 ref-version-mismatch が落とす)。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.0
+        with:
+          persist-credentials: false

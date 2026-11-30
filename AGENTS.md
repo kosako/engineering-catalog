@@ -24,7 +24,8 @@
 
 - 変更は Issue ごとに小さく保ち、関係の無い整理を混ぜない。
 - 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。
-  今は CI では確かめていないので、review で見る。
+  CI の zizmor が、tag の pin と、版の comment の食い違いを落とす。版の comment が無いことは見ないので、review で見る。
+  zizmor の版は Dependabot が上げないので、手で上げる (`self-check.yml` の zizmor の版を全部揃える)。
 - template の `ci.yml` の部品の pin の行の、すぐ上と下の印の comment の行は変えない。変えると、Dependabot が先に pin を
   上げた product で `copier update` が競合する (`docs/bundles/python-uv.md`)。CI の `check_rendered_python_uv.py` が確かめる。
 - `.github/repo-baseline.json` の `required_checks` は、default branch が必須にする check の名前の一覧。CI の job の
@@ -37,4 +38,7 @@ uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B -m unittest dis
 python3 -I -B scripts/self_check.py
 uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B scripts/check_requirements.py
 uv run --no-project --with pyyaml==6.0.2 --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s checks/ci-evidence/tests -v
+uvx --from zizmor==1.33.1 zizmor --min-severity medium .
 ```
+
+手元で zizmor を token なしで動かすと、版の comment の食い違いの監査 (GitHub の API を読む) は飛びます。その監査は CI で見ます。
