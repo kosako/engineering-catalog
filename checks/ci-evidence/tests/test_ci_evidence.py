@@ -468,8 +468,16 @@ class TestingEvidenceTest(CheckerTestCase):
         code, out, _ = self.check(api)
         self.assertEqual(code, 0, out)
         self.assertIn("unknown (check test が無い)", self.row(out, "testing.ci-test-evidence 1"))
-        self.assertIn("unknown (この commit の run が無い)", self.row(out, "testing.ci-test-evidence 5"))
-        self.assertNotIn("pass", self.row(out, "testing.ci-test-evidence 3"))
+        for number in ("2", "3", "4", "5"):
+            self.assertIn("unknown (この commit の run が無い)", self.row(out, f"testing.ci-test-evidence {number}"))
+
+    def test_unfinished_run_without_artifact_is_unknown(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.2.0"]), status="in_progress", conclusion=None)
+        api.json[page(ARTIFACTS)] = {"total_count": 0, "artifacts": []}
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        for number in ("2", "3", "4"):
+            self.assertIn("unknown (run が終わっていない)", self.row(out, f"testing.ci-test-evidence {number}"))
 
     def test_expired_artifact_is_unknown(self) -> None:
         code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), expired=True))
