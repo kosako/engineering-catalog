@@ -48,6 +48,30 @@ jobs:
         run: >-
           uv run --no-project --with pyyaml==6.0.2 --with markdown-it-py==4.2.0 --
           python -I -B -m unittest discover -s checks/ci-evidence/tests -v
+      # 外部の action の pin (40 桁の SHA と版の comment) と、workflow の危うい書き方を zizmor で見る (#4)。medium 以上の
+      # 所見で落とす。版の comment の食い違いの監査は GitHub の API を読むので、この run の token (contents の read) を
+      # 渡す。zizmor の版は Dependabot が上げないので、手で上げる (ほかの step の zizmor の版も揃える)。
+      - name: Audit the workflows and the component
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uvx --from zizmor==1.33.1 zizmor --min-severity medium --format plain .
+      # 上の監査が、tag の pin と版の comment の食い違いを本当に落とすかを、わざと壊した見本で毎回確かめる。所見の名前で
+      # 見るので、token を受け取れずに comment の監査が飛んだときも、ここで落ちる。
+      - name: Check that the audit rejects broken pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found="$RUNNER_TEMP/zizmor-broken-pins.json"
+          rc=0
+          uvx --from zizmor==1.33.1 zizmor --min-severity medium --format json tests/fixtures/zizmor/broken-pins.yml \
+            > "$found" || rc=$?
+          test "$rc" -eq 14 || { echo "::error::壊した見本で、zizmor の exit code が 14 (high の所見) でない: $rc"; exit 1; }
+          jq -e '[.[].ident] | (index("unpinned-uses") != null) and (index("ref-version-mismatch") != null)' "$found" \
+            > /dev/null || {
+            echo "::error::壊した見本で、zizmor が tag の pin か版の comment の食い違いを落とさなかった"
+            jq -r '.[].ident' "$found"
+            exit 1
+          }
 
   # template python-uv と部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6、#7)。
   # job の key が check の名前になる。
@@ -86,6 +110,13 @@ jobs:
           deferred="$RUNNER_TEMP/rendered-deferred"
           uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --data format_check=false catalog "$deferred" < /dev/null
           uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py "$deferred" "$head" false
+      # template が描いた ci.yml と dependabot.yml の pin と書き方も、zizmor で見る (#4。版は job self-check と揃える)。
+      - name: Audit the rendered files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          uvx --from zizmor==1.33.1 zizmor --min-severity medium --format plain
+          .github/workflows/ci.yml .github/dependabot.yml "$RUNNER_TEMP/rendered-deferred/.github/workflows/ci.yml"
       # 決まりに合わない入力で、部品が止まることを確かめる。入力の確かめの step で止まり、test の結果の file を作らない
       # ので、artifact も作られない (下の本来の呼び出しの artifact とぶつからない)。
       - name: Reject a bad format-check
