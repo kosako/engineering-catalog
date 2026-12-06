@@ -9,6 +9,7 @@
 
 ## 持つもの
 
+- [設計の考え方](docs/principles.md): 技術や構成を選ぶときの考え方。なぜそう選ぶかを短い文で持つ。点検や合否は無い。
 - [要求](docs/requirements/): product に求める基準。stack (言語や道具) に依らない言葉で書く。
 - [組み合わせ (bundle)](docs/bundles/): stack ごとに、要求をどの部品で満たすか。
 - 部品: 複数の product の CI で使う composite action (`actions/`)。
