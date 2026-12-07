@@ -11,7 +11,7 @@
 
 - [設計の考え方](docs/principles.md): 技術や構成を選ぶときの考え方。なぜそう選ぶかを短い文で持つ。点検や合否は無い。
 - [技術の項目](docs/technologies/): 技術ごとに、推奨度、使う場面、選ぶ理由、避ける場面、なりやすい構造、替えるときの手間を書く。
-  今は書き方だけで、項目はこれから足す。
+  今は、Python と pytest の 2 つの項目がある。
 - [要求](docs/requirements/): product に求める基準。stack (言語や道具) に依らない言葉で書く。
 - [組み合わせ (bundle)](docs/bundles/): stack ごとに、要求をどの部品で満たすか。
 - 部品: 複数の product の CI で使う composite action (`actions/`)。
