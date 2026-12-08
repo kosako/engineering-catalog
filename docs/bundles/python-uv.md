@@ -148,8 +148,9 @@ extend = "ruff-base.toml"
 - repo の root が、1 つの Python の project になる。部品が、root で依存を入れ、ruff と pytest を走らせるため。
   1 つの repo に複数の project を置く形は、試していない。
 - 確かめる Python の版は、`.python-version` の 1 つになる。複数の版で走らせる形 (matrix) には、まだ対応していない。
-- lint、整形の検査、test が、1 つの job の中で順に走る。前の検査が落ちると、後の検査は走らない。
-  test の全部が、1 回の pytest で、job の時間の上限 (template の既定は 15 分) に収まる前提になる。
+- lint、整形の検査、test が、1 つの job の中で順に走る。整形の検査は既定で走り、見送ることもできる。
+  前の検査が落ちると、後の検査は走らない。test の全部が、1 回の pytest で、job の時間の上限
+  (template の既定は 15 分) に収まる前提になる。
 - template が置く job は、DB の server のような service を持たない。service が要る test は、そのままでは走らない。
 - ruff と pytest は、product の依存に入り、`uv.lock` の版で動く。
 - 型の検査は走らない。部品に step が無いので、型の注釈は、product が道具を足さない限り確かめられない。
