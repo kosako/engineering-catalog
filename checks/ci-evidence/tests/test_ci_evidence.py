@@ -229,7 +229,7 @@ SELECTION = """selection:
   technologies:
     - id: example-store
       why: 利用者が 1 人で、1 台の中で読み書きが済むため
-      alternatives: 比べていない
+      alternatives: example-server と比べた。常駐の process が要るので選ばなかった
       review_when: 複数の machine から同時に書くようになったとき
       detail: docs/adr/0001-example-store.md
 """
