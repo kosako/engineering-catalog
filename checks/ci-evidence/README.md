@@ -21,7 +21,7 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
 | --- | --- | --- |
 | product の `.github/workflows/ci.yml` | GitHub の API (見る commit) | 部品の pin の SHA と、部品の入力 `format-check` |
 | product の `.copier-answers.yml` | 同じ | template の版 (`_commit`) と答え (`format_check`)。表示と食い違いの確かめだけに使う |
-| product の `.github/engineering-catalog.yaml` | 同じ | 見送り (`defer`) の記録 ([要求の README](../../docs/requirements/README.md#記録の-file-の形)) |
+| product の `.github/engineering-catalog.yaml` | 同じ | 見送り (`defer`) の記録 ([要求の README](../../docs/requirements/README.md#記録の-file-の形))。読むのは `exceptions` だけで、選定の記録 (`selection`) は読まない |
 | engineering-catalog の要求の文書と部品 | この clone の tag | 版ごとの条件の番号 (`scripts/check_requirements.py` と同じ読み方) と、部品の入力の既定 |
 | CI の結果 | GitHub の API | check `test` の成否、その run の commit、artifact `python-uv-ci-junit-test` の JUnit XML |
 

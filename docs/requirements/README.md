@@ -37,8 +37,8 @@ stack ごとに、どの部品でどう満たすかは [組み合わせ (bundle)
 ### 記録の file の形
 
 ```yaml
-# engineering-catalog の要求から外しているもの (engineering-catalog の docs/requirements/README.md)。
-# 使う部品と版は書かない (ci.yml と .copier-answers.yml が正本)。品質の基準の例外だけを書く。
+# engineering-catalog の記録の file (engineering-catalog の docs/requirements/README.md)。
+# 使う部品と版は書かない (ci.yml と .copier-answers.yml が正本)。exceptions には、品質の基準の例外だけを書く。
 schema_version: 1
 exceptions:
   - requirement: quality.lint-format
@@ -59,7 +59,11 @@ exceptions:
 | `review_when` | いつ見直すかを 1 行で。日付か、後から読んでも 1 つに決まる出来事で書く (「次の四半期」のように、読む時期で指す先が変わる書き方はしない) |
 | `issue` | 戻す作業の Issue の番号 (同じ repo の Issue)。`defer` では必ず書く |
 
-- 最初の例外が出たときに作ります。例外が無くなったら、その項目を消します。何も残らなければ、file も消します。
+- 最初の例外が出たときか、選定の記録を書くときに作ります。例外が無くなったら、その項目を消します。
+- 同じ file の `selection` に、技術の選定の記録を書きます。形は
+  [技術の項目の README](../technologies/README.md#選定の記録の形) にあります。点検は `selection` を読みません。
+- 例外が 1 つも残らず、選定の記録も無ければ、file も消します。選定の記録があるときは、`exceptions: []` と書いて
+  file を残します。
 - template では配りません。product の PR が書きます。Copier の管理の外なので、`copier update` で競合しません。
 - 使う部品と版は書きません。同じことを 2 か所に書くと、道具が直す側とずれるためです。
 - CI の動きの変更と合わせて書きます。組み合わせが外し方を持つときは、それに従います (例: python-uv では、質問

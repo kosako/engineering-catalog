@@ -223,6 +223,17 @@ exceptions:
     issue: 42
 """
 
+# 選定の記録の欄 (docs/technologies/README.md の「選定の記録の形」)。点検は読まない。
+SELECTION = """selection:
+  fit: 手元で 1 日 1 回動かす batch
+  technologies:
+    - id: example-store
+      why: 利用者が 1 人で、1 台の中で読み書きが済むため
+      alternatives: example-server と比べた。常駐の process が要るので選ばなかった
+      review_when: 複数の machine から同時に書くようになったとき
+      detail: docs/adr/0001-example-store.md
+"""
+
 
 class CheckerTestCase(unittest.TestCase):
     def setUp(self) -> None:
@@ -545,6 +556,33 @@ class ParseTest(unittest.TestCase):
         self.assertIn("戻す Issue の番号が無い", product.problems[0])
         self.assertTrue(product.record_error)
         self.assertEqual(product.defers, {})
+
+    def test_selection_in_record_is_not_read(self) -> None:
+        # 選定の記録 (selection) は読まない。形が正しくても、選定の記録として誤りでも、結果は変わらない。
+        selections = (
+            SELECTION,
+            "selection: 3\n",
+            "selection: [a, b]\n",
+            "selection:\n  technologies: 一覧でない\n",
+            "selection:\n  technologies:\n    - 3\n",
+        )
+        for selection in selections:
+            with self.subTest(selection=selection):
+                only = "schema_version: 1\n" + selection + "exceptions: []\n"
+                without_defer = ci_evidence.read_product(ci_yml("a" * 40), None, only)
+                self.assertFalse(without_defer.record_error)
+                self.assertEqual(without_defer.problems, [])
+                self.assertEqual(without_defer.defers, {})
+                with_defer = ci_evidence.read_product(ci_yml("a" * 40), None, RECORD + selection)
+                self.assertFalse(with_defer.record_error)
+                self.assertEqual(with_defer.problems, [])
+                self.assertEqual(list(with_defer.defers), [("quality.lint-format", 4)])
+
+    def test_selection_without_exceptions_is_an_error(self) -> None:
+        # 選定の記録だけを書くときも、exceptions: [] が要る。
+        product = ci_evidence.read_product(ci_yml("a" * 40), None, "schema_version: 1\n" + SELECTION)
+        self.assertTrue(product.record_error)
+        self.assertIn("exceptions の一覧を持つ形でない", product.problems[0])
 
     def test_parse_junit_rejects_utf16_doctype(self) -> None:
         xml = '<?xml version="1.0" encoding="utf-16"?><!DOCTYPE x [<!ENTITY a "b">]><testsuite tests="1"/>'
