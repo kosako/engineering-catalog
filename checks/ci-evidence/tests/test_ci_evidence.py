@@ -558,14 +558,25 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(product.defers, {})
 
     def test_selection_in_record_is_not_read(self) -> None:
-        # 選定の記録 (selection) は読まない。exceptions があれば、selection があっても読める。
-        without_defer = ci_evidence.read_product(ci_yml("a" * 40), None, "schema_version: 1\n" + SELECTION + "exceptions: []\n")
-        self.assertFalse(without_defer.record_error)
-        self.assertEqual(without_defer.problems, [])
-        self.assertEqual(without_defer.defers, {})
-        with_defer = ci_evidence.read_product(ci_yml("a" * 40), None, RECORD + SELECTION)
-        self.assertFalse(with_defer.record_error)
-        self.assertEqual(list(with_defer.defers), [("quality.lint-format", 4)])
+        # 選定の記録 (selection) は読まない。形が正しくても、選定の記録として誤りでも、結果は変わらない。
+        selections = (
+            SELECTION,
+            "selection: 3\n",
+            "selection: [a, b]\n",
+            "selection:\n  technologies: 一覧でない\n",
+            "selection:\n  technologies:\n    - 3\n",
+        )
+        for selection in selections:
+            with self.subTest(selection=selection):
+                only = "schema_version: 1\n" + selection + "exceptions: []\n"
+                without_defer = ci_evidence.read_product(ci_yml("a" * 40), None, only)
+                self.assertFalse(without_defer.record_error)
+                self.assertEqual(without_defer.problems, [])
+                self.assertEqual(without_defer.defers, {})
+                with_defer = ci_evidence.read_product(ci_yml("a" * 40), None, RECORD + selection)
+                self.assertFalse(with_defer.record_error)
+                self.assertEqual(with_defer.problems, [])
+                self.assertEqual(list(with_defer.defers), [("quality.lint-format", 4)])
 
     def test_selection_without_exceptions_is_an_error(self) -> None:
         # 選定の記録だけを書くときも、exceptions: [] が要る。

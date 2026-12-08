@@ -37,7 +37,7 @@ stack ごとに、どの部品でどう満たすかは [組み合わせ (bundle)
 ### 記録の file の形
 
 ```yaml
-# engineering-catalog の要求から外しているもの (engineering-catalog の docs/requirements/README.md)。
+# engineering-catalog の記録の file (engineering-catalog の docs/requirements/README.md)。
 # 使う部品と版は書かない (ci.yml と .copier-answers.yml が正本)。exceptions には、品質の基準の例外だけを書く。
 schema_version: 1
 exceptions:
