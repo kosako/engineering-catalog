@@ -39,7 +39,10 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 [指針](../guidelines/) の書き方に使う道具は、ここに書きます。
 
 - [testing.writing-tests](../guidelines/testing.writing-tests.md) の「入力を道具に作らせる test」に使う道具は、
-  まだ選んでいません。product で選ぶときは、[選定の記録](../technologies/README.md#選定の記録の形) を書きます。
+  まだ選んでいません。
+- product で選ぶときは、[何を項目にするか](../technologies/README.md#何を項目にするか) の問いを当てます。
+  置き換えで済むなら、記録しません。作り直しになるときと、迷うときは、
+  [選定の記録](../technologies/README.md#選定の記録の形) を書きます。
 
 ## 部品の入力
 
