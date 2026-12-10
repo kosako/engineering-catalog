@@ -13,6 +13,8 @@
 - [技術の項目](docs/technologies/): 技術ごとに、推奨度、使う場面、選ぶ理由、避ける場面、なりやすい構造、替えるときの手間を書く。
   今は、Python と pytest の 2 つの項目がある。
 - [要求](docs/requirements/): product に求める基準。stack (言語や道具) に依らない言葉で書く。
+- [指針](docs/guidelines/): 場面ごとの書き方の案内。使う場面、使わない場面、例を書く。点検や合否は無い。
+  今は、test の書き方の 1 つがある。
 - [組み合わせ (bundle)](docs/bundles/): stack ごとに、要求をどの部品で満たすか。
 - 部品: 複数の product の CI で使う composite action (`actions/`)。
 - template: product の repo に置く file の Copier の template (`templates/`)。入口は root の `copier.yml`。

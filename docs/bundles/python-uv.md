@@ -34,6 +34,16 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 | testing.ci-test-evidence の 3 | pytest は、test が 0 件だと終了 code 5 で失敗する (pytest 9.2.0 で確かめた)。CI が落ちる |
 | testing.ci-test-evidence の 4 | pytest は、全部 skip でも成功で終わる (同じく確かめた)。点検 (`checks/ci-evidence/`) が JUnit XML を読んで見る |
 
+## 指針の道具
+
+[指針](../guidelines/) の書き方に使う道具は、ここに書きます。
+
+- [testing.writing-tests](../guidelines/testing.writing-tests.md) の「入力を道具に作らせる test」に使う道具は、
+  まだ選んでいません。
+- product で選ぶときは、[何を項目にするか](../technologies/README.md#何を項目にするか) の問いを当てます。
+  置き換えで済むなら、記録しません。作り直しになるときと、迷うときは、
+  [選定の記録](../technologies/README.md#選定の記録の形) を書きます。
+
 ## 部品の入力
 
 | 入力 | 既定 | 何を変えるか |
