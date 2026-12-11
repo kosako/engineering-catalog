@@ -36,13 +36,45 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 
 ## 指針の道具
 
-[指針](../guidelines/) の書き方に使う道具は、ここに書きます。
+[指針](../guidelines/) の書き方に使う道具は、ここに書きます。部品と template は、ここの道具を入れません。
+使う product が、自分の repo に入れます。
 
-- [testing.writing-tests](../guidelines/testing.writing-tests.md) の「入力を道具に作らせる test」に使う道具は、
-  まだ選んでいません。
-- product で選ぶときは、[何を項目にするか](../technologies/README.md#何を項目にするか) の問いを当てます。
+### 入力を道具に作らせる test
+
+[testing.writing-tests](../guidelines/testing.writing-tests.md) の「入力を道具に作らせる test」には、Hypothesis を
+使います。暫定です。使った product は、まだ 1 つです。
+
+- pytest が、ほかの test と一緒に走らせます。CI の workflow は変えません。
+- 入れ方は 2 つです。dev の依存に `hypothesis` を加えます。Hypothesis が落ちた入力を記録する置き場 `.hypothesis/` を、
+  git の対象から外します。
+- 別の道具を選ぶときは、[何を項目にするか](../technologies/README.md#何を項目にするか) の問いを当てます。
   置き換えで済むなら、記録しません。作り直しになるときと、迷うときは、
   [選定の記録](../technologies/README.md#選定の記録の形) を書きます。
+
+Hypothesis には、組み込みの設定が 2 つあります。`ci` と `default` です。CI の中だと判定したときは `ci` が、
+そうでないときは `default` が、自動で選ばれます。下の表と、設定の選ばれ方は、Hypothesis 6.170.27 の source を
+読んだ内容です。古い版には、この自動の切り替えが無いものがあります。
+
+| 設定 | `ci` | `default` |
+| --- | --- | --- |
+| 道具が作る入力 | 乱数の種を、test の関数から決めて固定する | 乱数で作る。走らせるたびに変わりうる |
+| 1 件ごとの時間の上限 | なし | 200 ミリ秒。超えると test が落ちる |
+| 落ちた入力の記録 | 残さない | `.hypothesis/` に残し、次に走らせたときに読み直す |
+| 1 本で作る入力の件数の上限 | 100 件 | 100 件 |
+
+- `ci` が選ばれるのは、環境変数 `CI` があるときです。値が空でも、ある扱いになります。CI の service が付けるほかの
+  環境変数でも、選ばれることがあります。GitHub Actions は、`CI` を自動で付けます。AI の session の shell にも、
+  付いていることがあります。
+- `ci` で乱数の種を固定するのは、道具の既定です。関係の無い変更の CI が、新しい反例で落ちないようにするためです。
+  Hypothesis や Python の版を上げる変更では、作られる入力が変わりうるので、その CI で新しい反例が出ることがあります。
+- 性質の test では、1 件ごとの時間の上限を外します (`deadline=None`)。`default` の設定で、機械が混んでいても落ちない
+  ようにするためです。
+- 1 本で作る入力の件数の上限は、道具の既定のままにします。作られる件数は、上限より少ないことがあります。
+- `ci` の設定では、test の関数、入力の作り方、Hypothesis の版、Python の版のどれも変えず、test が通っている間は、
+  毎回、同じ入力の組が試されます。test する code を変えて反例が出たときは、道具が、反例を小さくするために別の入力も
+  試します。`default` の設定では、走らせるたびに、新しい入力が試されえます。
+- 性質の test を書いたときと、入力の作り方を変えたときに、`default` の設定で 1 回走らせます。`ci` が選ばれる所では、
+  `pytest --hypothesis-profile=default` で選べます。
 
 ## 部品の入力
 
