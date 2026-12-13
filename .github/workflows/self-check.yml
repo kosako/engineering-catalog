@@ -32,7 +32,7 @@ jobs:
       # 要求の文書の形の確かめは、CommonMark の parser (markdown-it-py) で読む。uv で版を固定して入れる。uv の版は
       # 部品の中の固定と揃える。この job には uv.lock が無いので、uv の cache は使わない。
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.21"
           enable-cache: false
@@ -89,7 +89,7 @@ jobs:
         run: cp -R catalog/tests/fixtures/python-uv/. .
       # template を当てるための uv。版は部品の中の固定と揃える。
       - name: Set up uv for Copier
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.21"
       # product に当てるときと同じく、Copier の版を固定し、--trust なしで当てる。この run の commit (HEAD) から描く。
