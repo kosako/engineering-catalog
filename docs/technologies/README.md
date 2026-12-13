@@ -26,10 +26,13 @@
 | uv | 替えても code は変わらない。lock の file、CI の step、command の書き方の置き換えで済む |
 | ruff | 替えても、設定の file と CI の step の置き換えで済む |
 | Hypothesis | 替えるときに書き直すのは、性質の test の、入力を作る部分。ほかの test、本体の code、データ、動かし方は変わらない |
+| typer | 替えるときに書き直すのは、CLI の入口の command と引数の宣言と、test から CLI を動かす所。データと動かし方は変わらない |
+| httpx | 替えるときに書き直すのは、HTTP の呼び出しと、test で応答を作る所。データと動かし方は変わらない |
 
-この 3 つは、組み合わせ python-uv の文書に書いてある道具です。uv と ruff は、部品が使います。Hypothesis は、指針の
-書き方に使う道具で、使う product が自分の repo に入れます。使い方は [組み合わせの文書](../bundles/python-uv.md) に
-あります。
+uv、ruff、Hypothesis の 3 つは、組み合わせ python-uv の文書に書いてある道具です。uv と ruff は、部品が使います。
+Hypothesis は、指針の書き方に使う道具で、使う product が自分の repo に入れます。使い方は
+[組み合わせの文書](../bundles/python-uv.md) にあります。typer と httpx は、組み合わせの文書に無い library で、
+product が自分で選んで入れます。
 
 ### 項目がまだ無い技術
 
