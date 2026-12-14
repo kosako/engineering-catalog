@@ -28,11 +28,13 @@
 | Hypothesis | 替えるときに書き直すのは、性質の test の、入力を作る部分。ほかの test、本体の code、データ、動かし方は変わらない |
 | typer | 替えるときに書き直すのは、CLI の入口の command と引数の宣言と、test から CLI を動かす所。データと動かし方は変わらない |
 | httpx | 替えるときに書き直すのは、HTTP の呼び出しと、test で応答を作る所。データと動かし方は変わらない |
+| mypy | 替えるときに書き直すのは、設定と、検査を黙らせる comment (`type: ignore`) の書き方。本体の code、データ、動かし方は変わらない |
 
 uv、ruff、Hypothesis の 3 つは、組み合わせ python-uv の文書に書いてある道具です。uv と ruff は、部品が使います。
 Hypothesis は、指針の書き方に使う道具で、使う product が自分の repo に入れます。使い方は
 [組み合わせの文書](../bundles/python-uv.md) にあります。typer と httpx は、組み合わせの文書に無い library で、
-product が自分で選んで入れます。
+product が自分で選んで入れます。mypy は、型の検査に使うと決めた道具で、部品と組み合わせの文書には、
+まだ入っていません。
 
 ### 項目がまだ無い技術
 
