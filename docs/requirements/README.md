@@ -8,6 +8,7 @@ stack ごとに、どの部品でどう満たすかは [組み合わせ (bundle)
 | [ci.hardened-workflow](ci.hardened-workflow.md) | CI が最小の権限で動き、止まらない job や tag の付け替えで壊れない |
 | [deps.update-automation](deps.update-automation.md) | 依存と action の更新が、決まった道具で、間を置いて届く |
 | [quality.lint-format](quality.lint-format.md) | lint を、手元と CI で同じ設定と同じ版の道具で走らせる |
+| [quality.type-check](quality.type-check.md) | 型の検査を CI で走らせ、本体の code をすべて対象にする |
 | [testing.ci-test-evidence](testing.ci-test-evidence.md) | CI で test を走らせ、結果を後から確かめられる形で残す |
 
 ## 書き方
@@ -29,7 +30,7 @@ stack ごとに、どの部品でどう満たすかは [組み合わせ (bundle)
 
 ## 外すときの記録の置き場
 
-- 品質の基準 (lint、format、test) を外すときは、product の repo の `.github/engineering-catalog.yaml` に、理由と見直す
+- 品質の基準 (lint、format、型の検査、test) を外すときは、product の repo の `.github/engineering-catalog.yaml` に、理由と見直す
   時期を書きます。形は下の「記録の file の形」にあります。
 - 守りの基準 (CI の権限、pin、更新の道具) を外すときは、public な repo の file には書かず、手元の記録に置きます。守りの
   抜けを公開しないためです。private な repo も、公開に切り替えたときに漏れないよう、同じ分け方にします。
