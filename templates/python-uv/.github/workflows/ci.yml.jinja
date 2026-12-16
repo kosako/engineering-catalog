@@ -35,7 +35,13 @@ jobs:
       # ---- engineering-catalog の部品 (この step は template が書く) ----
       - uses: kosako/engineering-catalog/actions/python-uv-ci@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
         # ---- 入力は Copier の質問の答えから template が書く ----
-{%- if not format_check %}
+{%- if not format_check or not type_check %}
         with:
+{%- if not format_check %}
           format-check: "false"
 {%- endif %}
+{%- if not type_check %}
+          type-check: "false"
+{%- endif %}
+{%- endif %}
+      # ---- 部品の step はここまで。この repo の step と job は、この行より下に足す ----

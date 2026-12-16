@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=9", "ruff>=0.17"]
+dev = ["mypy>=2", "pytest>=9", "ruff>=0.17"]
 
 [tool.uv]
 package = false
@@ -16,6 +16,11 @@ package = false
 extend = "ruff-base.toml"
 # CI では engineering-catalog を catalog/ に checkout し、見本を workspace の root に置く。catalog/ は見ない。
 extend-exclude = ["catalog"]
+
+# 型の検査 (engineering-catalog の要求 quality.type-check)。見本の本体は、この 1 つの file。
+[tool.mypy]
+files = ["sample.py"]
+disallow_untyped_defs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -2,10 +2,14 @@
 # 呼ぶ側の job の step から、40 桁の SHA で pin して呼ぶ。job の枠 (権限、timeout、concurrency、runs-on) と
 # checkout は、呼ぶ側の ci.yml が持つ。step は workspace の root (呼ぶ側の repo の root) で動く。
 name: python-uv-ci
-description: uv で依存を入れ、ruff と pytest を走らせ、test の結果を JUnit XML で残す
+description: uv で依存を入れ、ruff、mypy、pytest を走らせ、test の結果を JUnit XML で残す
 inputs:
   format-check:
     description: "ruff format --check を走らせるか (true か false)。v0.2.0 から既定は true"
+    required: false
+    default: "true"
+  type-check:
+    description: "型の検査 (mypy) を走らせるか (true か false)。既定は true"
     required: false
     default: "true"
   pytest-args:
@@ -20,11 +24,16 @@ runs:
       shell: bash
       env:
         FORMAT_CHECK: ${{ inputs.format-check }}
+        TYPE_CHECK: ${{ inputs.type-check }}
         PYTEST_ARGS: ${{ inputs.pytest-args }}
       run: |
         case "$FORMAT_CHECK" in
           true|false) ;;
           *) echo "::error::format-check は true か false で指定する (今の値: $FORMAT_CHECK)"; exit 1 ;;
+        esac
+        case "$TYPE_CHECK" in
+          true|false) ;;
+          *) echo "::error::type-check は true か false で指定する (今の値: $TYPE_CHECK)"; exit 1 ;;
         esac
         # pytest の step は 1 行だけを空白で分けて読むので、改行を含む値は止める (2 行目以降を捨てたまま進まないため)。
         case "$PYTEST_ARGS" in
@@ -38,7 +47,7 @@ runs:
       with:
         version: "0.12.21"
 
-    # ruff と pytest は、呼ぶ側の uv.lock の版で動く (手元と CI で同じ版になる)。
+    # ruff、mypy、pytest は、呼ぶ側の uv.lock の版で動く (手元と CI で同じ版になる)。
     - name: Install dependencies
       shell: bash
       run: uv sync --locked
@@ -51,6 +60,19 @@ runs:
       if: inputs.format-check == 'true'
       shell: bash
       run: uv run ruff format --check .
+
+    # mypy は、設定が抜けていても成功で終わることがあるので、pyproject.toml の全体の設定を先に見る。script は tomllib を
+    # 使うので、呼ぶ側の .python-version に関わらず、3.11 以上の Python で動かす。
+    - name: Check mypy settings
+      if: inputs.type-check == 'true'
+      shell: bash
+      run: uv run --no-project --python '>=3.11' -- python -I -B "$GITHUB_ACTION_PATH/check_mypy_config.py"
+
+    # 引数を渡さず、設定はすべて呼ぶ側の pyproject.toml の [tool.mypy] から読む (手元の uv run mypy と同じ検査になる)。
+    - name: Mypy
+      if: inputs.type-check == 'true'
+      shell: bash
+      run: uv run mypy
 
     # 結果は test ごとの成否と skip が分かる JUnit XML で残す。test が 0 件なら pytest は終了 code 5 で失敗する。
     - name: Pytest

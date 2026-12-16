@@ -96,20 +96,25 @@ jobs:
       - name: Apply the template
         run: uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --overwrite catalog . < /dev/null
       # template が置いた file を YAML として読み、要求の条件に当たる値を確かめる (文字列の検索では見ない)。
-      # 見本の pyproject.toml を使わないよう --no-project で動かし、PyYAML の版を固定する。既定の答えでは、整形の検査を
-      # 走らせる (format_check が true) ことも確かめる。
+      # 見本の pyproject.toml を使わないよう --no-project で動かし、PyYAML の版を固定する。既定の答えでは、整形の検査も型の
+      # 検査も走らせる (format_check と type_check が true) ことを確かめる。
       - name: Check the rendered files
         run: |
           head="$(git -C catalog rev-parse HEAD)"
-          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py . "$head" true
-      # 整形の検査を見送る答え (format_check が false) でも描き、部品の step に入力が入った形を確かめる。見本とは別の
-      # directory に描く。
-      - name: Check the rendered files with the format check deferred
+          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py . "$head" true true
+      # 検査を見送る答え (片方だけ、両方) でも描き、部品の step に入力が入った形と、目印の行を確かめる。見本とは別の
+      # directory (rendered-<format_check>-<type_check>) に描く。
+      - name: Check the rendered files with the checks deferred
         run: |
           head="$(git -C catalog rev-parse HEAD)"
-          deferred="$RUNNER_TEMP/rendered-deferred"
-          uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --data format_check=false catalog "$deferred" < /dev/null
-          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py "$deferred" "$head" false
+          for answers in "false true" "true false" "false false"; do
+            read -r format type <<< "$answers"
+            deferred="$RUNNER_TEMP/rendered-$format-$type"
+            uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults \
+              --data "format_check=$format" --data "type_check=$type" catalog "$deferred" < /dev/null
+            uv run --no-project --with pyyaml==6.0.2 -- \
+              python catalog/scripts/check_rendered_python_uv.py "$deferred" "$head" "$format" "$type"
+          done
       # template が描いた ci.yml と dependabot.yml の pin と書き方も、zizmor で見る (#4。版は job self-check と揃える)。
       # 部品の pin の行は、この run の commit から描くので所見になる。外す監査と理由は、渡す設定の file にある。
       - name: Audit the rendered files
@@ -118,7 +123,10 @@ jobs:
         run: >-
           uvx --from zizmor==1.33.1 zizmor --min-severity medium --format plain
           --config catalog/tests/fixtures/zizmor/rendered.zizmor.yml
-          .github/workflows/ci.yml .github/dependabot.yml "$RUNNER_TEMP/rendered-deferred/.github/workflows/ci.yml"
+          .github/workflows/ci.yml .github/dependabot.yml
+          "$RUNNER_TEMP/rendered-false-true/.github/workflows/ci.yml"
+          "$RUNNER_TEMP/rendered-true-false/.github/workflows/ci.yml"
+          "$RUNNER_TEMP/rendered-false-false/.github/workflows/ci.yml"
       # 決まりに合わない入力で、部品が止まることを確かめる。入力の確かめの step で止まり、test の結果の file を作らない
       # ので、artifact も作られない (下の本来の呼び出しの artifact とぶつからない)。
       - name: Reject a bad format-check
@@ -127,6 +135,12 @@ jobs:
         uses: ./catalog/actions/python-uv-ci
         with:
           format-check: "yes"
+      - name: Reject a bad type-check
+        id: bad-type-check
+        continue-on-error: true
+        uses: ./catalog/actions/python-uv-ci
+        with:
+          type-check: "yes"
       - name: Reject a multi-line pytest-args
         id: bad-pytest-args
         continue-on-error: true
@@ -138,9 +152,11 @@ jobs:
       - name: Check that the bad inputs failed
         env:
           BAD_FORMAT_CHECK: ${{ steps.bad-format-check.outcome }}
+          BAD_TYPE_CHECK: ${{ steps.bad-type-check.outcome }}
           BAD_PYTEST_ARGS: ${{ steps.bad-pytest-args.outcome }}
         run: |
           test "$BAD_FORMAT_CHECK" = failure || { echo "::error::format-check の誤りで部品が止まらなかった"; exit 1; }
+          test "$BAD_TYPE_CHECK" = failure || { echo "::error::type-check の誤りで部品が止まらなかった"; exit 1; }
           test "$BAD_PYTEST_ARGS" = failure || { echo "::error::複数行の pytest-args で部品が止まらなかった"; exit 1; }
       # 既定の入力の部品が、整形の検査を走らせることを確かめる。lint は通り、整形だけがずれた file (引用符が ' ) を置く。
       # 部品は整形の検査の step で止まり、pytest を走らせないので、test の結果の file も artifact も作らない。
@@ -159,6 +175,60 @@ jobs:
           test "$DEFAULT_FORMAT_CHECK" = failure || { echo "::error::既定の入力で、整形のずれた file が通った"; exit 1; }
           test ! -e "$RUNNER_TEMP/python-uv-ci/junit.xml" || { echo "::error::整形の検査の前に pytest が走った"; exit 1; }
           rm format_only.py
+      # 既定の入力の部品が、型の検査を走らせることを確かめる。lint と整形は通り、型の書き漏れだけがある file に替える。
+      # 部品は mypy の step で止まり、pytest を走らせない。落ちる理由が型の書き漏れだけであることは、ここで mypy を直に走らせて
+      # 見る (部品の中のどの step で止まったかは、外の step からは読めない)。
+      - name: Place a file that only the type check rejects
+        run: |
+          printf '"""型の検査だけが落とす見本。"""\n\n\ndef add(a, b):\n    """型を書いていない。"""\n    return a + b\n' > sample.py
+          uv run ruff check .
+          uv run ruff format --check .
+          found="$(uv run mypy || true)"
+          grep -q 'sample.py:4: error: .*\[no-untyped-def\]' <<< "$found" \
+            || { echo "::error::見本が型の書き漏れで落ちていない: $found"; exit 1; }
+      - name: Reject the untyped function with the default inputs
+        id: default-type-check
+        continue-on-error: true
+        uses: ./catalog/actions/python-uv-ci
+      - name: Check that the default inputs ran the type check
+        env:
+          DEFAULT_TYPE_CHECK: ${{ steps.default-type-check.outcome }}
+        run: |
+          test "$DEFAULT_TYPE_CHECK" = failure || { echo "::error::既定の入力で、型の書き漏れが通った"; exit 1; }
+          test ! -e "$RUNNER_TEMP/python-uv-ci/junit.xml" || { echo "::error::型の検査の前に pytest が走った"; exit 1; }
+      # 部品が mypy の前に設定を見ることを確かめる。型の書き漏れは残したまま、pyproject.toml を隠す mypy.ini を置くと、
+      # mypy だけなら通る。設定の外れ方ごとの確かめは、scripts/tests/ の unit test にある。
+      - name: Place a mypy.ini that hides the settings
+        run: |
+          printf '[mypy]\nfiles = sample.py\n' > mypy.ini
+          uv run mypy
+      - name: Reject the hidden settings with the default inputs
+        id: hidden-mypy-settings
+        continue-on-error: true
+        uses: ./catalog/actions/python-uv-ci
+      - name: Check that the component checked the settings
+        env:
+          HIDDEN_MYPY_SETTINGS: ${{ steps.hidden-mypy-settings.outcome }}
+        run: |
+          test "$HIDDEN_MYPY_SETTINGS" = failure || { echo "::error::mypy.ini が設定を隠したまま通った"; exit 1; }
+          test ! -e "$RUNNER_TEMP/python-uv-ci/junit.xml" || { echo "::error::設定の確認の前に pytest が走った"; exit 1; }
+          rm mypy.ini
+      # 見送ると、設定の確認も mypy も走らないことを確かめる。[tool.mypy] が無く、型の書き漏れもある状態で通るかを見る。
+      # pytest は版を出すだけにして、test の結果の file を作らない (下の本来の呼び出しの artifact とぶつからない)。
+      - name: Remove the mypy settings
+        run: |
+          sed -i 's/^\[tool\.mypy\]$/[tool.renamed-mypy]/' pyproject.toml
+          if grep -q '^\[tool\.mypy\]' pyproject.toml; then echo "::error::[tool.mypy] の節が残っている"; exit 1; fi
+          if uv run mypy; then echo "::error::設定が無いのに、mypy が成功で終わった"; exit 1; fi
+      - name: Run the component with the type check deferred
+        uses: ./catalog/actions/python-uv-ci
+        with:
+          type-check: "false"
+          pytest-args: "--version"
+      - name: Restore the fixture
+        run: |
+          test ! -e "$RUNNER_TEMP/python-uv-ci/junit.xml" || { echo "::error::版を出すだけの pytest が結果を残した"; exit 1; }
+          cp catalog/tests/fixtures/python-uv/pyproject.toml catalog/tests/fixtures/python-uv/sample.py .
       # 既定の入力で、部品を最後まで走らせる。
       - name: Run the component
         uses: ./catalog/actions/python-uv-ci
