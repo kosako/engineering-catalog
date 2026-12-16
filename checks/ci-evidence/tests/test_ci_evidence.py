@@ -536,7 +536,7 @@ class FindingsTest(CheckerTestCase):
         code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
         self.assertEqual(code, 1, out)
         self.assertEqual(self.row(out, "quality.lint-format 4").count("error (記録の file を読めない"), 2, out)
-        self.assertIn("同じ key が 2 回ある: exceptions", out)
+        self.assertIn("同じ key が 2 回ある mapping", out)
 
     def test_special_yaml_in_the_record_is_an_error(self) -> None:
         # 後の値だけが残る書き方や、変換できない値で、合格にも例外にもしない。
@@ -546,11 +546,23 @@ class FindingsTest(CheckerTestCase):
             RECORD.replace("2027-03-31", "!!timestamp 2027-02-29"),
             RECORD.replace("issue: 42", "issue: !!int x"),
             RECORD.replace("issue: 42", "issue: !!bool x"),
+            RECORD.replace("issue: 42", "issue: !!int"),
+            RECORD.replace("issue: 42", "issue: 0x_"),
+            RECORD + "!!value exceptions: []\n",
+            RECORD.replace("    condition: 4\n", "    !!merge []: {condition: 4, condition: 2}\n"),
+            RECORD.replace("    issue: 42\n", "    issue: 42\n    1: a\n    0x1: b\n"),
         ):
             with self.subTest(record=record):
                 code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
                 self.assertEqual(code, 1, out)
                 self.assertEqual(self.row(out, "quality.lint-format 4").count("error (記録の file を読めない"), 2, out)
+
+    def test_anchors_in_the_workflow_are_read(self) -> None:
+        # GitHub Actions は anchor と alias を受け付けるので、ci.yml にあっても読む。
+        ci = ci_yml(self.shas["v0.2.0"]).replace("  test:\n", "  other: &other\n    steps: []\n  again: *other\n  test:\n")
+        code, out, _ = self.check(product_api(ci))
+        self.assertEqual(code, 0, out)
+        self.assertIn("pass", self.row(out, "quality.lint-format 4"))
 
     def test_impossible_date_in_the_record_does_not_stop_the_checker(self) -> None:
         record = RECORD.replace("2027-03-31", "2027-02-29")

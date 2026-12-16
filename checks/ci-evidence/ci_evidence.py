@@ -97,7 +97,7 @@ PASS, FAIL, UNKNOWN, ERROR = "pass", "fail", "unknown", "error"
 
 
 class YamlLoader(TemplateYamlLoader):
-    """人が書いた YAML を読む loader。template の出力の確かめの読み方を、次の 2 つだけ変える。
+    """人が書いた YAML を読む loader (read_yaml から使う)。template の出力の確かめの読み方を、次の 2 つだけ変える。
 
     - 同じ key が 2 回ある mapping と、`<<` (ほかの mapping の取り込み) を誤りにする。PyYAML は後の値だけを残すので、前に
       書いた見送りが消えても気づけない。
@@ -105,17 +105,13 @@ class YamlLoader(TemplateYamlLoader):
     """
 
     def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict:
-        seen: set[tuple[str, str]] = set()
-        for key, _ in node.value if isinstance(node, yaml.MappingNode) else ():
-            if not isinstance(key, yaml.ScalarNode):
-                continue
-            problem = f"同じ key が 2 回ある: {key.value}" if (key.tag, key.value) in seen else ""
-            if key.tag == "tag:yaml.org,2002:merge":
-                problem = "<< (ほかの mapping の取り込み) は読まない"
-            if problem:
-                raise yaml.constructor.ConstructorError(None, None, problem, key.start_mark)
-            seen.add((key.tag, key.value))
-        return super().construct_mapping(node, deep)
+        keys = [key for key, _ in node.value] if isinstance(node, yaml.MappingNode) else []
+        if any(key.tag == "tag:yaml.org,2002:merge" for key in keys):
+            raise yaml.constructor.ConstructorError(None, None, "<< (ほかの mapping の取り込み) は読まない", node.start_mark)
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(keys):  # 値に変えた後で同じになる key (1 と 0x1 など) も、ここで分かる
+            raise yaml.constructor.ConstructorError(None, None, "同じ key が 2 回ある mapping", node.start_mark)
+        return mapping
 
 
 YamlLoader.yaml_implicit_resolvers = {
@@ -124,9 +120,19 @@ YamlLoader.yaml_implicit_resolvers = {
 }
 
 
-# YAML を読めないときの例外。型を明示した値 (`!!timestamp`、`!!bool` など) を変換できないとき、PyYAML は ValueError か
-# KeyError を出す。
-YAML_ERRORS = (yaml.YAMLError, ValueError, KeyError)
+# YAML を読めないときの例外。PyYAML は、数の形をした値 (0x_ など) を変換できないとき、ValueError を出す。
+YAML_ERRORS = (yaml.YAMLError, ValueError)
+
+
+def read_yaml(text: str) -> object:
+    """人が書いた YAML を読む。型を明示する書き方 (`!!int` などのタグ) は、読まずに誤りにする。
+
+    タグは、重複した key や `<<` を隠したり、変換のときにさまざまな例外を出したりする。読む file のどれにも要らない。
+    """
+    for token in yaml.scan(text):
+        if isinstance(token, yaml.TagToken):
+            raise yaml.YAMLError(f"型を明示する書き方 (タグ) は読まない ({token.start_mark.line + 1} 行目)")
+    return yaml.load(text, Loader=YamlLoader)
 
 
 class ApiError(Exception):
@@ -276,7 +282,7 @@ class Catalog:
         if text is None:
             return None
         try:
-            action = yaml.load(text, Loader=YamlLoader)
+            action = read_yaml(text)
         except YAML_ERRORS:
             return None
         inputs = action.get("inputs") if isinstance(action, dict) else None
@@ -320,7 +326,7 @@ class Product:
 
 def load_yaml(text: str, where: str, problems: list[str]) -> object:
     try:
-        return yaml.load(text, Loader=YamlLoader)
+        return read_yaml(text)
     except YAML_ERRORS as error:
         problems.append(f"{where} を YAML として読めない: {error}")
         return None
