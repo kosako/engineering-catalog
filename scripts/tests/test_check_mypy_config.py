@@ -46,8 +46,25 @@ class CheckTest(unittest.TestCase):
     def test_strict_counts_as_disallow_untyped_defs(self) -> None:
         self.assert_passes('[tool.mypy]\nfiles = ["src/example"]\nstrict = true\n')
 
-    def test_values_that_mypy_reads_as_true_pass(self) -> None:
-        self.assert_passes('[tool.mypy]\nfiles = "src/example"\ndisallow_untyped_defs = "True"\n')
+    def test_other_ways_to_write_good_settings_pass(self) -> None:
+        # mypy が同じ意味に読む書き方を、誤って止めない。
+        for text in (
+            'files = "src/example, src/other"\ndisallow_untyped_defs = "True"\n',
+            'files = ["src/example"]\nallow_untyped_defs = false\n',
+            'files = ["src/example"]\nallow_untyped_defs = true\ndisallow_untyped_defs = true\n',  # 後の行が勝つ
+            'files = ["src/example"]\ndisallow_untyped_defs = "unknown"\nstrict = true\n',  # 読めない値は無視される
+        ):
+            with self.subTest(text=text):
+                self.assert_passes("[tool.mypy]\n" + text)
+
+    def test_reenabled_codes_pass(self) -> None:
+        # 有効と無効の両方に書くと、有効が勝つ。まとめる名前を無効にしても、個別に有効にした誤りは出る。
+        for text in (
+            'disable_error_code = ["no-untyped-def"]\nenable_error_code = ["no-untyped-def"]\n',
+            'disable_error_code = ["import"]\nenable_error_code = ["import-untyped", "import-not-found"]\n',
+        ):
+            with self.subTest(text=text):
+                self.assert_passes(GOOD + text)
 
     def test_overrides_are_not_checked(self) -> None:
         # library ごとの外し方は、要求の条件 5 が決める。この確認では見ない。
@@ -78,7 +95,7 @@ class CheckTest(unittest.TestCase):
                 self.assert_one_error("[tool.mypy] の節が無い")
 
     def test_missing_files(self) -> None:
-        for line in ("", "files = []\n", 'files = ""\n'):
+        for line in ("", "files = []\n", 'files = ""\n', 'files = "  "\n', 'files = [" "]\n', "files = true\n"):
             with self.subTest(line=line):
                 self.place(f"[tool.mypy]\n{line}disallow_untyped_defs = true\n")
                 self.assert_one_error("files が無い")
@@ -89,6 +106,9 @@ class CheckTest(unittest.TestCase):
             "disallow_untyped_defs = false\n",
             "strict = true\ndisallow_untyped_defs = false\n",  # 個別に書いた値が strict に勝つ
             "dissallow_untyped_defs = true\n",  # 綴りの誤り
+            "strict = true\nallow_untyped_defs = true\n",  # 逆の名前で書いた値も strict に勝つ
+            "disallow_untyped_defs = true\nallow_untyped_defs = true\n",  # 後の行が勝つ
+            "disallow_untyped_defs = true\nno_disallow_untyped_defs = true\n",
         ):
             with self.subTest(line=line):
                 self.place(f'[tool.mypy]\nfiles = ["src/example"]\n{line}')
@@ -98,6 +118,9 @@ class CheckTest(unittest.TestCase):
         for line in (
             "ignore_missing_imports = true\n",
             'ignore_missing_imports = "yes"\n',
+            "no_ignore_missing_imports = false\n",
+            "follow_untyped_imports = true\n",
+            'disable_error_code = ["import"]\nenable_error_code = ["import-not-found"]\n',
             'disable_error_code = ["import-untyped"]\n',
             'disable_error_code = ["import-not-found"]\n',
             'disable_error_code = "misc, import"\n',
@@ -111,8 +134,10 @@ class CheckTest(unittest.TestCase):
         self.assert_one_error("no-untyped-def")
 
     def test_ignore_errors_globally(self) -> None:
-        self.place(GOOD + "ignore_errors = true\n")
-        self.assert_one_error("ignore_errors が true")
+        for line in ("ignore_errors = true\n", "no_ignore_errors = false\n"):
+            with self.subTest(line=line):
+                self.place(GOOD + line)
+                self.assert_one_error("誤りを全部消す設定")
 
     def test_several_errors_are_all_reported(self) -> None:
         self.place('[project]\nname = "x"\n', LOCK_WITHOUT_MYPY)

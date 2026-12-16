@@ -11,9 +11,12 @@ mypy は、設定が抜けていても成功で終わることがある (型の�
 4. disallow_untyped_defs が true になっている (strict = true でもよい)。
 5. 型の情報が無い library の誤りと、型の書き漏れの誤りを、全体で消していない。ignore_errors も全体で使っていない。
 
-見ないもの: 例外 ([[tool.mypy.overrides]])、files と exclude が本体の全部を指すか、file の中の `# mypy:` の行。これらは
-review で見る (docs/bundles/python-uv.md)。値の読み方 (真偽値を文字列で書ける、一覧を "," で区切って書ける) は、
-mypy 2.4.1 に合わせている。
+見ないもの: 例外 ([[tool.mypy.overrides]])、files と exclude が本体の全部を指すか、file の中の `# mypy:` の行、mypy の
+debug 用の option (semantic_analysis_only など)。これらは review で見る (docs/bundles/python-uv.md)。この確認は、設定の
+書き忘れと、よくある緩め方に気づくためのもので、検査を止められる書き方を全部は並べない。
+
+値の読み方は mypy 2.4.1 に合わせている。真偽値は文字列でも書ける。一覧は "," で区切った文字列でも書ける。allow_untyped_defs
+のような逆の名前も読む。同じ誤りを有効と無効の両方に書くと、有効が勝つ。
 
 標準 library だけで動く。tomllib を使うので、Python 3.11 以上が要る。
 """
@@ -28,24 +31,45 @@ PYPROJECT = "pyproject.toml"
 LOCK = "uv.lock"
 # mypy は、この 2 つの file を pyproject.toml より先に探し、あれば (中身が空でも) pyproject.toml の設定を読まない。
 SHADOWING = ("mypy.ini", ".mypy.ini")
-# 型の情報が無い library の誤りの名前。import は、ほかの 2 つをまとめる名前。
-IMPORT_CODES = {"import", "import-untyped", "import-not-found"}
+# 型の情報が無い library の誤りの名前と、その 2 つをまとめる名前。
+IMPORT_CODES = ("import-untyped", "import-not-found")
+IMPORT_PARENT = "import"
 UNTYPED_DEF_CODE = "no-untyped-def"
+# mypy が真偽値として読む文字列。ほかの値は、mypy が知らせて無視する。
+BOOLEANS = {"1": True, "yes": True, "true": True, "on": True, "0": False, "no": False, "false": False, "off": False}
 GUIDE = (
     "始め方は engineering-catalog の docs/bundles/python-uv.md の「型の検査を始める」に、すぐに直せないときの見送り方は"
     "「検査を見送る」にある: https://github.com/kosako/engineering-catalog/blob/main/docs/bundles/python-uv.md"
 )
 
 
-def _is_true(value: object) -> bool:
-    """mypy と同じく、true のほかに、真を表す文字列と 1 も真と読む。"""
-    return str(value).lower() in {"1", "yes", "true", "on"}
+def _flag(mypy: dict[str, object], name: str) -> bool | None:
+    """全体の真偽値の設定を読む。書いていなければ None。
+
+    mypy と同じく、頭に no_ を付けた名前と、disallow_ を allow_ に替えた名前を、逆の値として読む。同じ設定を何度か
+    書いてあれば、後に書いたものが勝つ。
+    """
+    opposites = {"no_" + name, name.removeprefix("dis")} - {name}
+    result = None
+    for key, written in mypy.items():
+        value = BOOLEANS.get(str(written).lower())
+        if value is None or (key != name and key not in opposites):
+            continue
+        result = value if key == name else not value
+    return result
 
 
-def _codes(value: object) -> set[str]:
-    """誤りの名前の一覧を読む。mypy と同じく、"," で区切った文字列も一覧として読む。"""
+def _items(value: object) -> set[str]:
+    """一覧の設定を読む。mypy と同じく、"," で区切った文字列も一覧として読む。空白だけの項目は捨てる。"""
     items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
-    return {str(item).strip() for item in items}
+    return {item.strip() for item in items if isinstance(item, str)} - {""}
+
+
+def _is_disabled(mypy: dict[str, object], code: str, parent: str | None = None) -> bool:
+    """誤りの名前 code を、全体で消しているか。mypy と同じく有効の指定が勝ち、まとめる名前 (parent) の指定も効く。"""
+    enabled = _items(mypy.get("enable_error_code"))
+    disabled = _items(mypy.get("disable_error_code")) - enabled
+    return code not in enabled and (code in disabled or parent in disabled)
 
 
 def _load(path: Path) -> dict[str, object] | None:
@@ -66,20 +90,26 @@ def _check_section(mypy: object) -> list[str]:
     if not isinstance(mypy, dict):
         return ["[tool.mypy] の節が無い。files と disallow_untyped_defs を書く"]
     errors: list[str] = []
-    if not mypy.get("files"):
+    if not _items(mypy.get("files")):
         errors.append("[tool.mypy] に files が無い。検査する本体の場所を全部書く")
-    if not _is_true(mypy.get("disallow_untyped_defs", mypy.get("strict", False))):
+    disallow = _flag(mypy, "disallow_untyped_defs")
+    if disallow is None:  # 個別に書いた値は、行の順に関わらず strict に勝つ
+        disallow = BOOLEANS.get(str(mypy.get("strict")).lower(), False)
+    if not disallow:
         errors.append("[tool.mypy] の disallow_untyped_defs が true でない。このままでは、型の書き漏れが検査から抜ける")
-    disabled = _codes(mypy.get("disable_error_code"))
-    if _is_true(mypy.get("ignore_missing_imports")) or disabled & IMPORT_CODES:
+    if (
+        _flag(mypy, "ignore_missing_imports")
+        or _flag(mypy, "follow_untyped_imports")
+        or any(_is_disabled(mypy, code, IMPORT_PARENT) for code in IMPORT_CODES)
+    ):
         errors.append(
             "[tool.mypy] に、型の情報が無い library の誤りを全体で消す設定がある。library ごとに"
             " [[tool.mypy.overrides]] で外す"
         )
-    if UNTYPED_DEF_CODE in disabled:
+    if _is_disabled(mypy, UNTYPED_DEF_CODE):
         errors.append(f"[tool.mypy] に、型の書き漏れの誤り ({UNTYPED_DEF_CODE}) を全体で消す設定がある。その設定を消す")
-    if _is_true(mypy.get("ignore_errors")):
-        errors.append("[tool.mypy] の ignore_errors が true で、誤りが 1 件も出ない。その設定を消す")
+    if _flag(mypy, "ignore_errors"):
+        errors.append("[tool.mypy] に、誤りを全部消す設定 (ignore_errors) がある。その設定を消す")
     return errors
 
 

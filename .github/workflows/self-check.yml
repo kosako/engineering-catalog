@@ -176,12 +176,16 @@ jobs:
           test ! -e "$RUNNER_TEMP/python-uv-ci/junit.xml" || { echo "::error::整形の検査の前に pytest が走った"; exit 1; }
           rm format_only.py
       # 既定の入力の部品が、型の検査を走らせることを確かめる。lint と整形は通り、型の書き漏れだけがある file に替える。
-      # 部品は mypy の step で止まり、pytest を走らせない。設定が正しいことは、後の本来の呼び出しが通ることで分かる。
+      # 部品は mypy の step で止まり、pytest を走らせない。落ちる理由が型の書き漏れだけであることは、ここで mypy を直に走らせて
+      # 見る (部品の中のどの step で止まったかは、外の step からは読めない)。
       - name: Place a file that only the type check rejects
         run: |
           printf '"""型の検査だけが落とす見本。"""\n\n\ndef add(a, b):\n    """型を書いていない。"""\n    return a + b\n' > sample.py
           uv run ruff check .
           uv run ruff format --check .
+          found="$(uv run mypy || true)"
+          grep -q 'sample.py:4: error: .*\[no-untyped-def\]' <<< "$found" \
+            || { echo "::error::見本が型の書き漏れで落ちていない: $found"; exit 1; }
       - name: Reject the untyped function with the default inputs
         id: default-type-check
         continue-on-error: true

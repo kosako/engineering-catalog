@@ -132,6 +132,8 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref <新しい版> --da
 
 - 整形の検査は `--data format_check=false` です。両方を見送るときは、`--data` を 2 つ並べます。
 - 今の版のまま見送るときは、`--vcs-ref` に今の版を書きます。
+- template をまだ当てていない repo では、最初に当てる `copier copy` に、同じ `--data` を付けます (下の「template の当て方と
+  更新」)。
 - Dependabot が出した新しい版の PR が、検査で落ちたときも同じです。その PR は merge せず、この PR を先に入れます。入れると、
   Dependabot の PR は要らなくなります。
 
@@ -165,7 +167,7 @@ template は、engineering-catalog の tag を指定して当てます。tag の
 
 ```sh
 # 最初に当てる (template から作っていない repo では、既にある file を上書きするので、差分を PR で見る)。版は、GitHub の
-# release の一番新しいもの
+# release の一番新しいもの。検査を見送るときは、--data type_check=false か --data format_check=false を付ける
 uvx --from copier==9.19.1 copier copy --vcs-ref <一番新しい版> --defaults --overwrite gh:kosako/engineering-catalog .
 
 # 新しい版を当てる。版は、Dependabot が部品の pin を上げた版にする (ci.yml の pin の comment)
@@ -256,7 +258,8 @@ extend = "ruff-base.toml"
 - mypy が `uv.lock` に無い。
 - `[tool.mypy]` に `files` が無い。
 - `disallow_untyped_defs` が true でない (`strict = true` でもよい)。
-- 型の情報が無い library の誤り、型の書き漏れの誤り、誤りの全部のどれかを、全体で消している。
+- 型の情報が無い library の誤りを、全体で消している (`ignore_missing_imports`、`follow_untyped_imports` など)。
+- 型の書き漏れの誤り (`no-untyped-def`) か、誤りの全部 (`ignore_errors`) を、全体で消している。
 - `mypy.ini` か `.mypy.ini` がある。mypy が、`pyproject.toml` の設定を読まなくなるため。
 
 次の 3 つは CI で止まらないので、review で見ます。
