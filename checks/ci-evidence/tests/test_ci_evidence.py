@@ -53,6 +53,15 @@ LINT_V1 = """# quality.lint-format
 LINT_V2 = LINT_V1 + "4. 整形の検査を走らせる。\n"
 LINT_V3 = LINT_V1 + "4. (外した: v0.3.0) 整形の検査を走らせる。\n"
 
+TYPE_DOC = """# quality.type-check
+
+## 満たす条件
+
+1. 型の検査を走らせる。
+2. 同じ版の道具。
+3. 本体の全部。
+"""
+
 ACTION = """name: python-uv-ci
 inputs:
   format-check:
@@ -83,8 +92,13 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def make_catalog(directory: Path, versions: list[tuple[str, str, str]]) -> dict[str, str]:
-    """(tag, quality.lint-format の文書, 部品の format-check の既定) ごとに commit と tag を作り、tag → SHA を返す。"""
+def make_catalog(
+    directory: Path, versions: list[tuple[str, str, str]], type_checks: dict[str, str] | None = None
+) -> dict[str, str]:
+    """(tag, quality.lint-format の文書, 部品の format-check の既定) ごとに commit と tag を作り、tag → SHA を返す。
+
+    type_checks は、型の検査を持つ版の、部品の type-check の既定。ここに無い版には、要求の文書も部品の入力も無い。
+    """
     _git(directory, "init", "-q")
     shas = {}
     for tag, lint, default in versions:
@@ -94,6 +108,11 @@ def make_catalog(directory: Path, versions: list[tuple[str, str, str]]) -> dict[
             "docs/requirements/quality.lint-format.md": lint,
             "actions/python-uv-ci/action.yml": ACTION.format(default=default),
         }
+        if tag in (type_checks or {}):
+            files["docs/requirements/quality.type-check.md"] = TYPE_DOC
+            files["actions/python-uv-ci/action.yml"] = files["actions/python-uv-ci/action.yml"].replace(
+                "  pytest-args:", f'  type-check:\n    default: "{type_checks[tag]}"\n  pytest-args:'
+            )
         for path, text in files.items():
             (directory / path).parent.mkdir(parents=True, exist_ok=True)
             (directory / path).write_text(text, encoding="utf-8")
@@ -104,15 +123,15 @@ def make_catalog(directory: Path, versions: list[tuple[str, str, str]]) -> dict[
     return shas
 
 
-def ci_yml(pin: str, format_check: str | None = None) -> str:
+def ci_yml(pin: str, format_check: str | None = None, type_check: str | None = None) -> str:
     text = (
         "name: CI\njobs:\n  test:\n    steps:\n"
         f"      - uses: actions/checkout@{'c' * 40}\n"
         f"      - uses: kosako/engineering-catalog/actions/python-uv-ci@{pin}\n"
     )
-    if format_check is not None:
-        text += f"        with:\n          format-check: {format_check}\n"
-    return text
+    inputs = {"format-check": format_check, "type-check": type_check}
+    written = "".join(f"          {name}: {value}\n" for name, value in inputs.items() if value is not None)
+    return text + (f"        with:\n{written}" if written else "")
 
 
 def junit_zip(tests: int, skipped: int, member: str = "junit.xml", extra: str = "") -> bytes:
@@ -221,6 +240,16 @@ exceptions:
     reason: 整形を別の PR に分ける
     review_when: 2027-03-31
     issue: 42
+"""
+
+TYPE_RECORD = """schema_version: 1
+exceptions:
+  - requirement: quality.type-check
+    condition: 1
+    decision: defer
+    reason: 今ある誤りを何本かの PR に分けて直す
+    review_when: 2027-03-31
+    issue: 43
 """
 
 # 選定の記録の欄 (docs/technologies/README.md の「選定の記録の形」)。点検は読まない。
@@ -339,6 +368,87 @@ class VersionAndLintTest(CheckerTestCase):
         names = [line.split("  ")[0] for line in out.splitlines() if line.startswith("quality.lint-format")]
         self.assertEqual(names, ["quality.lint-format 1〜3", "quality.lint-format 4"])
         self.assertIn("unknown (見ていない)", self.row(out, "quality.lint-format 1〜3"))
+
+
+class TypeCheckTest(CheckerTestCase):
+    """quality.type-check 1。v0.2.0 の部品は型の検査を持たず、v0.3.0 から既定で走らせる。"""
+
+    ROW = "quality.type-check 1"
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        versions = [("v0.2.0", LINT_V2, "true"), ("v0.3.0", LINT_V2, "true")]
+        self.shas = make_catalog(Path(directory.name), versions, {"v0.3.0": "true"})
+        self.catalog = ci_evidence.Catalog(Path(directory.name))
+
+    def test_version_without_the_check_is_not_adopted_yet(self) -> None:
+        # 部品に入力が無い版は「読めない」(error) でなく、「まだ取り込んでいない」と出す。
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), remote_tags=["v0.3.0"]))
+        self.assertEqual(code, 0, out)
+        row = self.row(out, self.ROW)
+        self.assertIn("unknown (この版に無い条件)", row)
+        self.assertIn("unknown (まだ取り込んでいない (pin の版の部品は型の検査を走らせない))", row)
+
+    def test_input_that_the_component_does_not_have_is_ignored(self) -> None:
+        # GitHub は、部品に無い入力を知らせるだけで無視する。書いてあっても、走った・見送ったとは読まない。
+        for value in ('"true"', '"false"'):
+            with self.subTest(value=value):
+                api = product_api(ci_yml(self.shas["v0.2.0"], type_check=value), remote_tags=["v0.3.0"])
+                code, out, _ = self.check(api)
+                self.assertEqual(code, 0, out)
+                self.assertIn("まだ取り込んでいない", self.row(out, self.ROW))
+
+    def test_running_by_default_passes(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.3.0"]), answers="_commit: v0.3.0\ntype_check: true\n", remote_tags=["v0.3.0"])
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.row(out, self.ROW).count("pass (型の検査が走り、check が success)"), 2, out)
+        self.assertIn("unknown (見ていない)", self.row(out, "quality.type-check 2〜3"))
+        self.assertNotIn("食い違い", out)
+
+    def test_failing_check_fails(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.3.0"]), conclusion="failure", remote_tags=["v0.3.0"]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail (型の検査は走るが", self.row(out, self.ROW))
+
+    def test_recorded_opt_out_is_defer(self) -> None:
+        ci = ci_yml(self.shas["v0.3.0"], type_check='"false"')
+        api = product_api(ci, answers="_commit: v0.3.0\ntype_check: false\n", record=TYPE_RECORD, remote_tags=["v0.3.0"])
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.row(out, self.ROW).count("unknown (見送り (#43。合格に数えない))"), 2, out)
+        # 整形の検査は見送っていないので、型の検査の見送りに影響されない。
+        self.assertIn("pass (整形の検査が走り", self.row(out, "quality.lint-format 4"))
+        self.assertNotIn("食い違い", out)
+        self.assertNotIn("この点検では見ていない", out)
+
+    def test_opt_out_without_record_fails(self) -> None:
+        # 整形の検査の記録があっても、型の検査の見送りの記録にはならない。
+        ci = ci_yml(self.shas["v0.3.0"], '"false"', '"false"')
+        code, out, _ = self.check(product_api(ci, record=RECORD, remote_tags=["v0.3.0"]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail (記録の無い見送り (ci.yml で type-check が false))", self.row(out, self.ROW))
+        self.assertIn("見送り (#42", self.row(out, "quality.lint-format 4"))
+
+    def test_record_without_opt_out_is_mismatch(self) -> None:
+        _, out, _ = self.check(product_api(ci_yml(self.shas["v0.3.0"]), record=TYPE_RECORD, remote_tags=["v0.3.0"]))
+        self.assertIn("見送りがあるが、型の検査は走っている", self.row(out, self.ROW))
+
+    def test_answer_and_ci_mismatch_is_noted(self) -> None:
+        # 見送りの with: が部品の step に届いていない (競合の直し方を誤った) ときに気づける。
+        api = product_api(
+            ci_yml(self.shas["v0.3.0"]), answers="_commit: v0.3.0\ntype_check: false\n", remote_tags=["v0.3.0"]
+        )
+        _, out, _ = self.check(api)
+        self.assertIn("食い違い: .copier-answers.yml の type_check (false) と、ci.yml で型の検査を走らせるか (true)", out)
+
+    def test_expression_input_is_an_error(self) -> None:
+        ci = ci_yml(self.shas["v0.3.0"], type_check="${{ github.event_name == 'push' }}")
+        code, out, _ = self.check(product_api(ci, remote_tags=["v0.3.0"]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("error (型の検査を走らせるかを読めない)", self.row(out, self.ROW))
+        self.assertIn("部品の入力 type-check が true か false でない", out)
 
 
 class FindingsTest(CheckerTestCase):

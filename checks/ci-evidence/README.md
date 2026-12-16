@@ -19,8 +19,8 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
 
 | 読むもの | どこから | 何に使うか |
 | --- | --- | --- |
-| product の `.github/workflows/ci.yml` | GitHub の API (見る commit) | 部品の pin の SHA と、部品の入力 `format-check` |
-| product の `.copier-answers.yml` | 同じ | template の版 (`_commit`) と答え (`format_check`)。表示と食い違いの確かめだけに使う |
+| product の `.github/workflows/ci.yml` | GitHub の API (見る commit) | 部品の pin の SHA と、部品の入力 `format-check`、`type-check` |
+| product の `.copier-answers.yml` | 同じ | template の版 (`_commit`) と答え (`format_check`、`type_check`)。表示と食い違いの確かめだけに使う |
 | product の `.github/engineering-catalog.yaml` | 同じ | 見送り (`defer`) の記録 ([要求の README](../../docs/requirements/README.md#記録の-file-の形))。読むのは `exceptions` だけで、選定の記録 (`selection`) は読まない |
 | engineering-catalog の要求の文書と部品 | この clone の tag | 版ごとの条件の番号 (`scripts/check_requirements.py` と同じ読み方) と、部品の入力の既定 |
 | CI の結果 | GitHub の API | check `test` の成否、その run の commit、artifact `python-uv-ci-junit-test` の JUnit XML |
@@ -38,6 +38,7 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
 | testing.ci-test-evidence 4 | skip の数が test の数より少ないか |
 | testing.ci-test-evidence 5 | run の commit が、見る commit と同じか |
 | quality.lint-format 4 | 部品が整形の検査を走らせるか (`ci.yml` の入力、書いていなければ pin の版の部品の既定)、記録の file、check `test` の成否を突き合わせる |
+| quality.type-check 1 | 部品が型の検査を走らせるかを、入力 `type-check` で同じように見る |
 
 ほかの条件は「見ていない」と出します。合格には数えません。
 
@@ -52,19 +53,25 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
   `if` も `continue-on-error` も無い。
 - 一覧 (check、run、artifact、tag) を最後のページまで読め、数が `total_count` と合う。
 
-quality.lint-format 4 は、次のように決めます。
+quality.lint-format 4 (整形の検査) と quality.type-check 1 (型の検査) は、同じ決め方です。下の「検査」と「入力」は、それぞれの
+検査と、部品の入力 (`format-check`、`type-check`) を指します。
 
-- その版に条件 4 が無い: `unknown` (この版に無い条件)。
+- その版に条件が無い: `unknown` (この版に無い条件)。
 - 記録の file を読めないか、形が違う (見送りに戻す Issue が無い場合を含む): `error`。
-- `format-check` が true か false でない (式を書いた場合を含む): `error`。部品の既定には戻しません。
-- 記録の file に見送りがあり、整形の検査が走っていない: `unknown` (見送り。合格に数えない)。
-- 記録の file に見送りがあるのに、整形の検査が走っている: `unknown` (食い違い)。
-- 記録が無く、`ci.yml` で `format-check` を false にしている: `fail` (記録の無い見送り)。
-- 記録が無く、pin の版の部品が既定で整形の検査を走らせない: `unknown` (まだ取り込んでいない)。
-- 整形の検査が走っている: check `test` の成否で `pass` か `fail`。
+- 入力が true か false でない (式を書いた場合を含む): `error`。部品の既定には戻しません。
+- 記録の file に見送りがあり、検査が走っていない: `unknown` (見送り。合格に数えない)。
+- 記録の file に見送りがあるのに、検査が走っている: `unknown` (食い違い)。
+- 記録が無く、`ci.yml` で入力を false にしている: `fail` (記録の無い見送り)。
+- 記録が無く、pin の版の部品が既定でその検査を走らせないか、その検査を持たない: `unknown` (まだ取り込んでいない)。部品に
+  無い入力は GitHub が無視するので、`ci.yml` に書いてあっても読みません。
+- 検査が走っている: check `test` の成否で `pass` か `fail`。
 
-答え (`.copier-answers.yml` の `format_check`) ではなく `ci.yml` を読むのは、v0.1.0 から移る途中に、`ci.yml` に写した見送りの
-2 行はあるのに答えがまだ無い期間があるためです。答えと `ci.yml` が食い違うときは、注意として出します。
+答え (`.copier-answers.yml`) ではなく `ci.yml` を読むのは、CI が実際に何を走らせるかを決めるのが `ci.yml` だからです。競合の
+直し方を誤ると、答えは見送りでも、入力が部品の step に届かないことがあります。答えと `ci.yml` が食い違うときは、注意として
+出します。
+
+型の検査の中身 (`pyproject.toml` の設定、検査する場所、外した library) は、この点検では見ません。全体の設定は、部品が CI で
+見ます。
 
 ## 出すもの
 
