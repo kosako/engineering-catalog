@@ -5,7 +5,7 @@
 
 | ID | 要旨 |
 | --- | --- |
-| [testing.real-conditions](testing.real-conditions.md) | 外の service を使うとき、いつ本物を呼び、分かったことをどう残すか |
+| [testing.real-conditions](testing.real-conditions.md) | 外の service の応答と起動の環境を、いつ本物に近い形で見て、分かったことをどう残すか |
 | [testing.writing-tests](testing.writing-tests.md) | 例を書く test に、どの書き方を、どの場面で加えるか |
 
 ## 書き方
