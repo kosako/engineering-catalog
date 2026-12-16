@@ -28,6 +28,10 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
 採用した版は、部品の pin の SHA を、この clone の tag に引き当てて決めます。pin の後ろの comment は使いません。最新の版は、
 この clone の一番新しい版の tag です。remote の tag より古いときは、そのことを出します。
 
+YAML の file (product の 3 つの file と、部品の `action.yml`) は、同じ key が 2 回あるもの、`<<` (ほかの mapping の取り込み) や
+タグ (`!!int` など) を使ったものを、読めない file として扱います。`ci.yml` を読めないと、部品の pin も分からないので、採用した
+版の基準では、見る条件がどれも `error` になります。
+
 ## 見る条件
 
 | 条件 | 見方 |
@@ -57,9 +61,8 @@ quality.lint-format 4 (整形の検査) と quality.type-check 1 (型の検査) 
 検査と、部品の入力 (`format-check`、`type-check`) を指します。
 
 - その版に条件が無い: `unknown` (この版に無い条件)。
-- 記録の file を読めないか、形が違う: `error`。同じ key が 2 回あるもの、`<<` (ほかの mapping の取り込み) やタグ (`!!int`
-  など) を使ったものも、読めない file として扱います。見る形は、`schema_version`、`exceptions` の一覧、項目ごとの
-  `requirement`、`condition`、`decision`、`issue` です。`reason` と `review_when` は、有無も中身も見ません (review で見る)。
+- 記録の file を読めないか、形が違う: `error`。見る形は、`schema_version`、`exceptions` の一覧、項目ごとの `requirement`、
+  `condition`、`decision`、`issue` です。`reason` と `review_when` は、有無も中身も見ません (review で見る)。
 - 入力が true か false でない (式を書いた場合を含む): `error`。部品の既定には戻しません。採用した版の部品を読めないときも
   `error` です。
 - 記録の file に見送りがあり、検査が走っていない: `unknown` (見送り。合格に数えない)。

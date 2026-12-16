@@ -1,7 +1,7 @@
 # python-uv (Python + uv)
 
 - 層: stack ごとの組み合わせ
-- 状態: v0.1.0 で入れ、v0.2.0 で整形の検査を既定で走らせるようにした。型の検査は、v0.2.0 の次の版から既定で走る
+- 状態: v0.1.0 で入れた。既定で走る検査に、v0.2.0 で整形の検査を、v0.3.0 で型の検査を加えた
 
 ## 当てはまる repo
 
@@ -179,7 +179,7 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref <Dependabot が上�
 - repo で足した変更は残ります。競合した所には、git の競合の形 (`<<<<<<<`) が入ります。Copier は競合しても exit 0 で
   終わるので、当てた後に `git status --short` で `UU` の file が無いかを見て、あれば直してから PR にします。
 - `ci.yml` が競合するのは、次のときです (Copier 9.19.1 で試した)。どれにも当たらない repo では、競合しませんでした。
-  - 部品の step のすぐ下に自分の job がある repo に、3 つ目の目印の行を持つ版 (v0.2.0 の次の版) を初めて当てるとき。
+  - 部品の step のすぐ下に自分の job がある repo に、3 つ目の目印の行を持つ版 (v0.3.0 以降) を初めて当てるとき。
     この 1 回だけです。template の行 (`after updating` の側) を上に、自分の job (`before updating` の側) を下に残します。
     逆にすると、見送りの `with:` が自分の job の末尾の step に付き、部品に届きません。
   - v0.1.0 で当てた repo で、Dependabot が上げた pin の PR を先に merge したとき。v0.1.0 では、pin の行の上下に目印の行が
