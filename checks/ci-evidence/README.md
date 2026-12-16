@@ -57,7 +57,9 @@ quality.lint-format 4 (整形の検査) と quality.type-check 1 (型の検査) 
 検査と、部品の入力 (`format-check`、`type-check`) を指します。
 
 - その版に条件が無い: `unknown` (この版に無い条件)。
-- 記録の file を読めないか、形が違う (見送りに戻す Issue が無い場合を含む): `error`。
+- 記録の file を読めないか、形が違う: `error`。見る形は、同じ key が 2 回無いこと、`schema_version`、`exceptions` の一覧、
+  項目ごとの `requirement`、`condition`、`decision`、`issue` です。`reason` と `review_when` は、有無も中身も見ません
+  (review で見る)。
 - 入力が true か false でない (式を書いた場合を含む): `error`。部品の既定には戻しません。採用した版の部品を読めないときも
   `error` です。
 - 記録の file に見送りがあり、検査が走っていない: `unknown` (見送り。合格に数えない)。
@@ -68,6 +70,7 @@ quality.lint-format 4 (整形の検査) と quality.type-check 1 (型の検査) 
 - 検査が走っている: check `test` の成否で `pass` か `fail`。
 
 採用した版にも最新の版にも無い条件の見送りは、判定の行が無いので、注意として出します。手元の tag が古いときに起きます。
+採用した版が分からないときは、そのことも書きます。
 
 答え (`.copier-answers.yml`) ではなく `ci.yml` を読むのは、CI が実際に何を走らせるかを決めるのが `ci.yml` だからです。競合の
 直し方を誤ると、答えは見送りでも、入力が部品の step に届かないことがあります。答えと `ci.yml` が食い違うときは、注意として

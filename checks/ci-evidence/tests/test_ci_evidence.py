@@ -393,7 +393,7 @@ class TypeCheckTest(CheckerTestCase):
 
     def test_input_that_the_component_does_not_have_is_ignored(self) -> None:
         # GitHub は、部品に無い入力を知らせるだけで無視する。書いてあっても、走った・見送ったとは読まない。
-        for value in ('"true"', '"false"', "${{ github.event_name == 'push' }}"):
+        for value in ('"true"', '"false"', "${{ github.event_name == 'push' }}", "2027-02-29"):
             with self.subTest(value=value):
                 api = product_api(ci_yml(self.shas["v0.2.0"], type_check=value), remote_tags=["v0.3.0"])
                 code, out, _ = self.check(api)
@@ -451,12 +451,15 @@ class TypeCheckTest(CheckerTestCase):
         _, out, _ = self.check(api)
         self.assertIn("食い違い: .copier-answers.yml の type_check (false) と、ci.yml で型の検査を走らせるか (true)", out)
 
-    def test_expression_input_is_an_error(self) -> None:
-        ci = ci_yml(self.shas["v0.3.0"], type_check="${{ github.event_name == 'push' }}")
-        code, out, _ = self.check(product_api(ci, remote_tags=["v0.3.0"]))
-        self.assertEqual(code, 1, out)
-        self.assertIn("error (型の検査を走らせるかを読めない)", self.row(out, self.ROW))
-        self.assertIn("部品の入力 type-check が true か false でない", out)
+    def test_unreadable_input_is_an_error(self) -> None:
+        # 無い日付の形の値でも、例外で止まらずに読めない値として扱う。
+        for value in ("${{ github.event_name == 'push' }}", "2027-02-29"):
+            with self.subTest(value=value):
+                ci = ci_yml(self.shas["v0.3.0"], type_check=value)
+                code, out, _ = self.check(product_api(ci, remote_tags=["v0.3.0"]))
+                self.assertEqual(code, 1, out)
+                self.assertIn("error (型の検査を走らせるかを読めない)", self.row(out, self.ROW))
+                self.assertIn("部品の入力 type-check が true か false でない", out)
 
 
 class RecordForMissingConditionTest(CheckerTestCase):
@@ -466,6 +469,12 @@ class RecordForMissingConditionTest(CheckerTestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("quality.type-check 1  ", out)
         self.assertIn("quality.type-check 1 の見送りは、採用した版にも最新の版にも無い条件を指している", out)
+
+    def test_unknown_adopted_version_is_said_so(self) -> None:
+        # 採用した版が分からないときは、その版に条件が無いとは言わない。
+        _, out, _ = self.check(product_api(ci_yml("d" * 40), record=TYPE_RECORD))
+        self.assertIn("quality.type-check 1 の見送りは、最新の版に無い条件を指している (採用した版は分からない)", out)
+        self.assertNotIn("採用した版にも最新の版にも無い", out)
 
     def test_defer_for_an_unseen_condition_is_noted(self) -> None:
         record = RECORD.replace("condition: 4", "condition: 1")
@@ -520,6 +529,21 @@ class FindingsTest(CheckerTestCase):
                 code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
                 self.assertEqual(code, 1, out)
                 self.assertIn("error (記録の file を読めない", self.row(out, "quality.lint-format 4"))
+
+    def test_repeated_key_in_the_record_is_an_error(self) -> None:
+        # PyYAML の既定では後の値だけが残り、前に書いた見送りが消えて合格になる。
+        record = RECORD + "exceptions: []\n"
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.row(out, "quality.lint-format 4").count("error (記録の file を読めない"), 2, out)
+        self.assertIn("同じ key が 2 回ある: exceptions", out)
+
+    def test_impossible_date_in_the_record_does_not_stop_the_checker(self) -> None:
+        record = RECORD.replace("2027-03-31", "2027-02-29")
+        ci = ci_yml(self.shas["v0.2.0"], '"false"')
+        code, out, _ = self.check(product_api(ci, record=record))
+        self.assertEqual(code, 0, out)
+        self.assertIn("見送り (#42", self.row(out, "quality.lint-format 4"))
 
     def test_other_commit_run_does_not_pass_artifact_conditions(self) -> None:
         code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), run_head=OTHER_SHA))

@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 # 条件の番号の読み方は、要求の文書の形の確かめ (check_requirements) と同じものを使う。YAML は true と false だけを
 # 真偽値と読む (template の出力の確かめと同じ)。
 import check_requirements  # noqa: E402
-from check_rendered_python_uv import _Loader as YamlLoader  # noqa: E402
+from check_rendered_python_uv import _Loader as TemplateYamlLoader  # noqa: E402
 
 CATALOG_REPO = "kosako/engineering-catalog"
 COMPONENT = "kosako/engineering-catalog/actions/python-uv-ci@"
@@ -94,6 +94,30 @@ OPTIONAL_BY_CONDITION = {(c.requirement, c.condition): c for c in OPTIONAL_CHECK
 JUDGED = {(TESTING, n) for n in range(1, 6)} | set(OPTIONAL_BY_CONDITION)
 
 PASS, FAIL, UNKNOWN, ERROR = "pass", "fail", "unknown", "error"
+
+
+class YamlLoader(TemplateYamlLoader):
+    """人が書いた YAML を読む loader。template の出力の確かめの読み方を、次の 2 つだけ変える。
+
+    - 同じ key が 2 回ある mapping を誤りにする。PyYAML は後の値だけを残すので、前に書いた見送りが消えても気づけない。
+    - 日付の形の値を、文字列のまま読む。PyYAML は日付に変え、無い日付 (2 月 29 日など) があると例外で止まる。
+    """
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+        seen: set[tuple[str, str]] = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                continue
+            if (key.tag, key.value) in seen:
+                raise yaml.constructor.ConstructorError(None, None, f"同じ key が 2 回ある: {key.value}", key.start_mark)
+            seen.add((key.tag, key.value))
+        return super().construct_mapping(node, deep)
+
+
+YamlLoader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:timestamp"]
+    for first, resolvers in TemplateYamlLoader.yaml_implicit_resolvers.items()
+}
 
 
 class ApiError(Exception):
@@ -750,7 +774,10 @@ def build_report(
         if (name, number) not in JUDGED:
             notes.append(f"{RECORD}: {name} {number} の見送りは、この点検では見ていない")
         elif not any(number in (conditions or {}).get(name, set()) for conditions in bases.values()):
-            notes.append(f"{RECORD}: {name} {number} の見送りは、採用した版にも最新の版にも無い条件を指している")
+            missing = "採用した版にも最新の版にも無い条件を指している"
+            if bases["adopted"] is None:
+                missing = "最新の版に無い条件を指している (採用した版は分からない)"
+            notes.append(f"{RECORD}: {name} {number} の見送りは、{missing}")
     return Report(repo, sha, product.pin, adopted, product.answers_commit, latest, notes, rows)
 
 
