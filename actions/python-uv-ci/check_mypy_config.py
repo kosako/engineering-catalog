@@ -60,9 +60,14 @@ def _flag(mypy: dict[str, object], name: str) -> bool | None:
 
 
 def _items(value: object) -> set[str]:
-    """一覧の設定を読む。mypy と同じく、"," で区切った文字列も一覧として読む。空白だけの項目は捨てる。"""
-    items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
-    return {item.strip() for item in items if isinstance(item, str)} - {""}
+    """一覧の設定を読む。mypy と同じく、"," で区切った文字列も一覧として読む。空白だけの項目は捨てる。
+
+    文字列でない項目が 1 つでもあれば、mypy はその設定を丸ごと無視するので、何も書いていないものとして扱う。
+    """
+    items = value.split(",") if isinstance(value, str) else value
+    if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+        return set()
+    return {item.strip() for item in items} - {""}
 
 
 def _is_disabled(mypy: dict[str, object], code: str, parent: str | None = None) -> bool:

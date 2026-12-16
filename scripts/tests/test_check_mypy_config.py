@@ -62,6 +62,7 @@ class CheckTest(unittest.TestCase):
         for text in (
             'disable_error_code = ["no-untyped-def"]\nenable_error_code = ["no-untyped-def"]\n',
             'disable_error_code = ["import"]\nenable_error_code = ["import-untyped", "import-not-found"]\n',
+            'disable_error_code = ["no-untyped-def", 1]\n',  # 文字列でない項目が混じった一覧は、丸ごと無視される
         ):
             with self.subTest(text=text):
                 self.assert_passes(GOOD + text)
@@ -95,7 +96,7 @@ class CheckTest(unittest.TestCase):
                 self.assert_one_error("[tool.mypy] の節が無い")
 
     def test_missing_files(self) -> None:
-        for line in ("", "files = []\n", 'files = ""\n', 'files = "  "\n', 'files = [" "]\n', "files = true\n"):
+        for line in ("", "files = []\n", 'files = ""\n', 'files = "  "\n', 'files = [" "]\n', "files = true\n", 'files = ["a.py", true]\n'):
             with self.subTest(line=line):
                 self.place(f"[tool.mypy]\n{line}disallow_untyped_defs = true\n")
                 self.assert_one_error("files が無い")
@@ -130,8 +131,14 @@ class CheckTest(unittest.TestCase):
                 self.assert_one_error("library の誤りを全体で消す設定")
 
     def test_untyped_def_code_disabled_globally(self) -> None:
-        self.place(GOOD + 'disable_error_code = ["no-untyped-def"]\n')
-        self.assert_one_error("no-untyped-def")
+        for text in (
+            'disable_error_code = ["no-untyped-def"]\n',
+            # 文字列でない項目が混じった一覧は、mypy が丸ごと無視する。有効に戻したことにはならない。
+            'disable_error_code = ["no-untyped-def"]\nenable_error_code = ["no-untyped-def", true]\n',
+        ):
+            with self.subTest(text=text):
+                self.place(GOOD + text)
+                self.assert_one_error("no-untyped-def")
 
     def test_ignore_errors_globally(self) -> None:
         for line in ("ignore_errors = true\n", "no_ignore_errors = false\n"):
