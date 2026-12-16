@@ -272,8 +272,9 @@ class Product:
     """product の commit の file から読んだこと。"""
 
     pin: str | None = None
-    # 部品の step の with: に書いた、検査を走らせるかの入力。値は、true か false で読めなければ None (式など)。
-    inputs: dict[str, bool | None] = field(default_factory=dict)
+    # 部品の step の with: に書いた、検査を走らせるかの入力と、書いたままの値。採用した版の部品がその入力を持つかは、
+    # ここでは分からないので、値の読み取りは optional_check_state でする。
+    inputs: dict[str, object] = field(default_factory=dict)
     check_reflects: bool = False  # check test の成否を、部品の結果とみなせるか
     check_reason: str = ""  # みなせない理由
     answers_commit: str | None = None
@@ -326,13 +327,8 @@ def read_product(ci_text: str, answers_text: str | None, record_text: str | None
         else:
             product.problems.append(f"ci.yml: 部品の pin が 40 桁の SHA でない: {ref}")
         inputs = step.get("with")
-        inputs = inputs if isinstance(inputs, dict) else {}
-        for name in (check.input for check in OPTIONAL_CHECKS if check.input in inputs):
-            product.inputs[name] = to_bool(inputs[name])
-            if product.inputs[name] is None:
-                product.problems.append(
-                    f"ci.yml: 部品の入力 {name} が true か false でない (式は読まない): {inputs[name]!r}"
-                )
+        if isinstance(inputs, dict):
+            product.inputs = {check.input: inputs[check.input] for check in OPTIONAL_CHECKS if check.input in inputs}
         product.check_reason = _check_reflects(job_key, job, step)
         product.check_reflects = not product.check_reason
     if answers_text is not None:
@@ -531,6 +527,8 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
         result[1] = (UNKNOWN, f"check {TEST_CHECK} が終わっていない ({evidence.check_status})")
     elif not evidence.run_from_ci:
         result[1] = (UNKNOWN, f"check {TEST_CHECK} の run が {CI_WORKFLOW} から動いていない")
+    elif evidence.run_head != sha:
+        result[1] = (UNKNOWN, f"check {TEST_CHECK} の run が、見る commit の run でない")
     elif not product.check_reflects:
         result[1] = (UNKNOWN, f"check {TEST_CHECK} の成否を、部品の結果とみなせない ({product.check_reason})")
     elif evidence.check_conclusion == "success":
@@ -600,21 +598,25 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
 
 
 def optional_check_state(
-    check: OptionalCheck, product: Product, inputs: dict[str, object] | None
+    check: OptionalCheck, product: Product, inputs: dict[str, object] | None, notes: list[str]
 ) -> tuple[bool | None, bool]:
     """(CI の部品がその検査を走らせるか、ci.yml で見送っているか) を返す。走らせるかを読めなければ None。
 
-    inputs は、採用した版の部品の入力と既定 (版が分からないか、部品を読めなければ None)。その版の部品に入力が無ければ、
-    検査そのものが無い。ci.yml に入力が書いてあっても、GitHub は知らせるだけで無視するので、走らせないと読む。
+    inputs は、採用した版の部品の入力と既定 (版が分からないか、部品を読めなければ None)。部品を読めないときは、ci.yml に
+    書いた値を部品がどう扱うかも分からないので、値があっても読めないとする。その版の部品に入力が無ければ、検査そのものが
+    無い。ci.yml に入力が書いてあっても、GitHub は知らせるだけで無視するので、走らせないと読む。
     """
     if inputs is None:
         return None, False
     if check.input not in inputs:
         return False, False
-    if check.input in product.inputs:
-        written = product.inputs[check.input]  # 式などで読めなければ None (既定に戻さない)
-        return written, written is False
-    return to_bool(inputs[check.input]), False
+    if check.input not in product.inputs:
+        return to_bool(inputs[check.input]), False
+    written = product.inputs[check.input]
+    runs = to_bool(written)  # 式などで読めなければ None (既定に戻さない)
+    if runs is None:
+        notes.append(f"ci.yml: 部品の入力 {check.input} が true か false でない (式は読まない): {written!r}")
+    return runs, runs is False
 
 
 def judge_optional_check(
@@ -697,7 +699,7 @@ def build_report(
 
     # 版の分からない部品が入力をどう扱うかは分からないので、採用した版を決められないときは読まない。
     component_inputs = catalog.component_inputs(adopted) if adopted else None
-    states = {check: optional_check_state(check, product, component_inputs) for check in OPTIONAL_CHECKS}
+    states = {check: optional_check_state(check, product, component_inputs, notes) for check in OPTIONAL_CHECKS}
     for check, (runs, _) in states.items():
         answer = product.answers.get(check.question)
         if answer is not None and runs is not None and answer != runs:
@@ -744,9 +746,11 @@ def build_report(
             rows.append((name, str(number), cells[0], cells[1]))
         if unseen:
             rows.append((name, _span(unseen), (UNKNOWN, "見ていない"), (UNKNOWN, "見ていない")))
-    for key in product.defers:
-        if key not in JUDGED:
-            notes.append(f"{RECORD}: {key[0]} {key[1]} の見送りは、この点検では見ていない")
+    for name, number in product.defers:
+        if (name, number) not in JUDGED:
+            notes.append(f"{RECORD}: {name} {number} の見送りは、この点検では見ていない")
+        elif not any(number in (conditions or {}).get(name, set()) for conditions in bases.values()):
+            notes.append(f"{RECORD}: {name} {number} の見送りは、採用した版にも最新の版にも無い条件を指している")
     return Report(repo, sha, product.pin, adopted, product.answers_commit, latest, notes, rows)
 
 

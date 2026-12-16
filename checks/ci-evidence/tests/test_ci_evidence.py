@@ -19,6 +19,7 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -392,12 +393,19 @@ class TypeCheckTest(CheckerTestCase):
 
     def test_input_that_the_component_does_not_have_is_ignored(self) -> None:
         # GitHub は、部品に無い入力を知らせるだけで無視する。書いてあっても、走った・見送ったとは読まない。
-        for value in ('"true"', '"false"'):
+        for value in ('"true"', '"false"', "${{ github.event_name == 'push' }}"):
             with self.subTest(value=value):
                 api = product_api(ci_yml(self.shas["v0.2.0"], type_check=value), remote_tags=["v0.3.0"])
                 code, out, _ = self.check(api)
                 self.assertEqual(code, 0, out)
                 self.assertIn("まだ取り込んでいない", self.row(out, self.ROW))
+                self.assertNotIn("部品の入力 type-check", out)
+
+    def test_other_commit_run_does_not_pass(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.3.0"]), run_head=OTHER_SHA, remote_tags=["v0.3.0"])
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("pass", self.row(out, self.ROW), out)
 
     def test_running_by_default_passes(self) -> None:
         api = product_api(ci_yml(self.shas["v0.3.0"]), answers="_commit: v0.3.0\ntype_check: true\n", remote_tags=["v0.3.0"])
@@ -451,6 +459,20 @@ class TypeCheckTest(CheckerTestCase):
         self.assertIn("部品の入力 type-check が true か false でない", out)
 
 
+class RecordForMissingConditionTest(CheckerTestCase):
+    def test_defer_for_a_condition_in_neither_version_is_noted(self) -> None:
+        # 手元の tag が古いときなど、どちらの版にも無い条件の見送りは、判定の行が無い。注意として出す。
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=TYPE_RECORD))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("quality.type-check 1  ", out)
+        self.assertIn("quality.type-check 1 の見送りは、採用した版にも最新の版にも無い条件を指している", out)
+
+    def test_defer_for_an_unseen_condition_is_noted(self) -> None:
+        record = RECORD.replace("condition: 4", "condition: 1")
+        _, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
+        self.assertIn("quality.lint-format 1 の見送りは、この点検では見ていない", out)
+
+
 class FindingsTest(CheckerTestCase):
     """PR #19 の review の round 1 で見つかった、合格にしてはならない道筋。"""
 
@@ -459,6 +481,21 @@ class FindingsTest(CheckerTestCase):
         code, out, _ = self.check(product_api(ci))
         self.assertEqual(code, 1, out)
         self.assertIn("error (整形の検査を走らせるかを読めない)", self.row(out, "quality.lint-format 4"))
+
+    def test_bad_format_input_is_noted(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"], '"yes"')))
+        self.assertEqual(code, 1, out)
+        self.assertIn("部品の入力 format-check が true か false でない (式は読まない): 'yes'", out)
+
+    def test_unreadable_component_is_an_error(self) -> None:
+        # 版は分かるのに部品を読めないときは、ci.yml に値が書いてあっても、走らせるかを決めない。
+        with mock.patch.object(ci_evidence.Catalog, "component_inputs", return_value=None):
+            for value in (None, '"true"', '"false"'):
+                with self.subTest(value=value):
+                    api = product_api(ci_yml(self.shas["v0.2.0"], value), record=RECORD)
+                    code, out, _ = self.check(api)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("error (整形の検査を走らせるかを読めない)", self.row(out, "quality.lint-format 4"))
 
     def test_step_if_is_not_passed(self) -> None:
         ci = ci_yml(self.shas["v0.2.0"]) + "        if: github.event_name == 'push'\n"
@@ -490,6 +527,9 @@ class FindingsTest(CheckerTestCase):
         for number in ("2", "3", "4"):
             self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
         self.assertIn("fail", self.row(out, "testing.ci-test-evidence 5"))
+        # check の成否を根拠にする条件も、別の commit の run では合格にしない。
+        for condition in ("testing.ci-test-evidence 1", "quality.lint-format 4"):
+            self.assertNotIn("pass", self.row(out, condition), out)
 
     def test_unfinished_check_does_not_pass(self) -> None:
         _, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), status="in_progress", conclusion=None))
@@ -650,10 +690,6 @@ class ParseTest(unittest.TestCase):
         self.assertIs(ci_evidence.to_bool(False), False)
         self.assertIs(ci_evidence.to_bool("true"), True)
         self.assertIsNone(ci_evidence.to_bool("yes"))
-
-    def test_bad_format_input_is_noted(self) -> None:
-        product = ci_evidence.read_product(ci_yml("a" * 40, '"yes"'), None, None)
-        self.assertIn("format-check が true か false でない", product.problems[0])
 
     def test_two_component_steps_are_noted(self) -> None:
         text = ci_yml("a" * 40) + f"      - uses: kosako/engineering-catalog/actions/python-uv-ci@{'a' * 40}\n"
