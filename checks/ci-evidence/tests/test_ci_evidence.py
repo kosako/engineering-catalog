@@ -538,6 +538,20 @@ class FindingsTest(CheckerTestCase):
         self.assertEqual(self.row(out, "quality.lint-format 4").count("error (記録の file を読めない"), 2, out)
         self.assertIn("同じ key が 2 回ある: exceptions", out)
 
+    def test_special_yaml_in_the_record_is_an_error(self) -> None:
+        # 後の値だけが残る書き方や、変換できない値で、合格にも例外にもしない。
+        for record in (
+            RECORD.replace("    condition: 4\n", "    <<: {condition: 4, condition: 2}\n"),
+            "schema_version: 1\nexceptions: !!map bad\n",
+            RECORD.replace("2027-03-31", "!!timestamp 2027-02-29"),
+            RECORD.replace("issue: 42", "issue: !!int x"),
+            RECORD.replace("issue: 42", "issue: !!bool x"),
+        ):
+            with self.subTest(record=record):
+                code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
+                self.assertEqual(code, 1, out)
+                self.assertEqual(self.row(out, "quality.lint-format 4").count("error (記録の file を読めない"), 2, out)
+
     def test_impossible_date_in_the_record_does_not_stop_the_checker(self) -> None:
         record = RECORD.replace("2027-03-31", "2027-02-29")
         ci = ci_yml(self.shas["v0.2.0"], '"false"')

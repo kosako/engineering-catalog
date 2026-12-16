@@ -99,17 +99,21 @@ PASS, FAIL, UNKNOWN, ERROR = "pass", "fail", "unknown", "error"
 class YamlLoader(TemplateYamlLoader):
     """人が書いた YAML を読む loader。template の出力の確かめの読み方を、次の 2 つだけ変える。
 
-    - 同じ key が 2 回ある mapping を誤りにする。PyYAML は後の値だけを残すので、前に書いた見送りが消えても気づけない。
-    - 日付の形の値を、文字列のまま読む。PyYAML は日付に変え、無い日付 (2 月 29 日など) があると例外で止まる。
+    - 同じ key が 2 回ある mapping と、`<<` (ほかの mapping の取り込み) を誤りにする。PyYAML は後の値だけを残すので、前に
+      書いた見送りが消えても気づけない。
+    - 日付の形の値を、文字列のまま読む。PyYAML は日付に変え、無い日付 (2 月 29 日など) があると例外を出す。
     """
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+    def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict:
         seen: set[tuple[str, str]] = set()
-        for key, _ in node.value:
+        for key, _ in node.value if isinstance(node, yaml.MappingNode) else ():
             if not isinstance(key, yaml.ScalarNode):
                 continue
-            if (key.tag, key.value) in seen:
-                raise yaml.constructor.ConstructorError(None, None, f"同じ key が 2 回ある: {key.value}", key.start_mark)
+            problem = f"同じ key が 2 回ある: {key.value}" if (key.tag, key.value) in seen else ""
+            if key.tag == "tag:yaml.org,2002:merge":
+                problem = "<< (ほかの mapping の取り込み) は読まない"
+            if problem:
+                raise yaml.constructor.ConstructorError(None, None, problem, key.start_mark)
             seen.add((key.tag, key.value))
         return super().construct_mapping(node, deep)
 
@@ -118,6 +122,11 @@ YamlLoader.yaml_implicit_resolvers = {
     first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:timestamp"]
     for first, resolvers in TemplateYamlLoader.yaml_implicit_resolvers.items()
 }
+
+
+# YAML を読めないときの例外。型を明示した値 (`!!timestamp`、`!!bool` など) を変換できないとき、PyYAML は ValueError か
+# KeyError を出す。
+YAML_ERRORS = (yaml.YAMLError, ValueError, KeyError)
 
 
 class ApiError(Exception):
@@ -268,7 +277,7 @@ class Catalog:
             return None
         try:
             action = yaml.load(text, Loader=YamlLoader)
-        except yaml.YAMLError:
+        except YAML_ERRORS:
             return None
         inputs = action.get("inputs") if isinstance(action, dict) else None
         if not isinstance(inputs, dict):
@@ -312,7 +321,7 @@ class Product:
 def load_yaml(text: str, where: str, problems: list[str]) -> object:
     try:
         return yaml.load(text, Loader=YamlLoader)
-    except yaml.YAMLError as error:
+    except YAML_ERRORS as error:
         problems.append(f"{where} を YAML として読めない: {error}")
         return None
 
