@@ -19,6 +19,7 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -53,6 +54,15 @@ LINT_V1 = """# quality.lint-format
 LINT_V2 = LINT_V1 + "4. 整形の検査を走らせる。\n"
 LINT_V3 = LINT_V1 + "4. (外した: v0.3.0) 整形の検査を走らせる。\n"
 
+TYPE_DOC = """# quality.type-check
+
+## 満たす条件
+
+1. 型の検査を走らせる。
+2. 同じ版の道具。
+3. 本体の全部。
+"""
+
 ACTION = """name: python-uv-ci
 inputs:
   format-check:
@@ -83,8 +93,13 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def make_catalog(directory: Path, versions: list[tuple[str, str, str]]) -> dict[str, str]:
-    """(tag, quality.lint-format の文書, 部品の format-check の既定) ごとに commit と tag を作り、tag → SHA を返す。"""
+def make_catalog(
+    directory: Path, versions: list[tuple[str, str, str]], type_checks: dict[str, str] | None = None
+) -> dict[str, str]:
+    """(tag, quality.lint-format の文書, 部品の format-check の既定) ごとに commit と tag を作り、tag → SHA を返す。
+
+    type_checks は、型の検査を持つ版の、部品の type-check の既定。ここに無い版には、要求の文書も部品の入力も無い。
+    """
     _git(directory, "init", "-q")
     shas = {}
     for tag, lint, default in versions:
@@ -94,6 +109,11 @@ def make_catalog(directory: Path, versions: list[tuple[str, str, str]]) -> dict[
             "docs/requirements/quality.lint-format.md": lint,
             "actions/python-uv-ci/action.yml": ACTION.format(default=default),
         }
+        if tag in (type_checks or {}):
+            files["docs/requirements/quality.type-check.md"] = TYPE_DOC
+            files["actions/python-uv-ci/action.yml"] = files["actions/python-uv-ci/action.yml"].replace(
+                "  pytest-args:", f'  type-check:\n    default: "{type_checks[tag]}"\n  pytest-args:'
+            )
         for path, text in files.items():
             (directory / path).parent.mkdir(parents=True, exist_ok=True)
             (directory / path).write_text(text, encoding="utf-8")
@@ -104,15 +124,15 @@ def make_catalog(directory: Path, versions: list[tuple[str, str, str]]) -> dict[
     return shas
 
 
-def ci_yml(pin: str, format_check: str | None = None) -> str:
+def ci_yml(pin: str, format_check: str | None = None, type_check: str | None = None) -> str:
     text = (
         "name: CI\njobs:\n  test:\n    steps:\n"
         f"      - uses: actions/checkout@{'c' * 40}\n"
         f"      - uses: kosako/engineering-catalog/actions/python-uv-ci@{pin}\n"
     )
-    if format_check is not None:
-        text += f"        with:\n          format-check: {format_check}\n"
-    return text
+    inputs = {"format-check": format_check, "type-check": type_check}
+    written = "".join(f"          {name}: {value}\n" for name, value in inputs.items() if value is not None)
+    return text + (f"        with:\n{written}" if written else "")
 
 
 def junit_zip(tests: int, skipped: int, member: str = "junit.xml", extra: str = "") -> bytes:
@@ -221,6 +241,16 @@ exceptions:
     reason: 整形を別の PR に分ける
     review_when: 2027-03-31
     issue: 42
+"""
+
+TYPE_RECORD = """schema_version: 1
+exceptions:
+  - requirement: quality.type-check
+    condition: 1
+    decision: defer
+    reason: 今ある誤りを何本かの PR に分けて直す
+    review_when: 2027-03-31
+    issue: 43
 """
 
 # 選定の記録の欄 (docs/technologies/README.md の「選定の記録の形」)。点検は読まない。
@@ -341,6 +371,117 @@ class VersionAndLintTest(CheckerTestCase):
         self.assertIn("unknown (見ていない)", self.row(out, "quality.lint-format 1〜3"))
 
 
+class TypeCheckTest(CheckerTestCase):
+    """quality.type-check 1。v0.2.0 の部品は型の検査を持たず、v0.3.0 から既定で走らせる。"""
+
+    ROW = "quality.type-check 1"
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        versions = [("v0.2.0", LINT_V2, "true"), ("v0.3.0", LINT_V2, "true")]
+        self.shas = make_catalog(Path(directory.name), versions, {"v0.3.0": "true"})
+        self.catalog = ci_evidence.Catalog(Path(directory.name))
+
+    def test_version_without_the_check_is_not_adopted_yet(self) -> None:
+        # 部品に入力が無い版は「読めない」(error) でなく、「まだ取り込んでいない」と出す。
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), remote_tags=["v0.3.0"]))
+        self.assertEqual(code, 0, out)
+        row = self.row(out, self.ROW)
+        self.assertIn("unknown (この版に無い条件)", row)
+        self.assertIn("unknown (まだ取り込んでいない (pin の版の部品は型の検査を走らせない))", row)
+
+    def test_input_that_the_component_does_not_have_is_ignored(self) -> None:
+        # GitHub は、部品に無い入力を知らせるだけで無視する。書いてあっても、走った・見送ったとは読まない。
+        for value in ('"true"', '"false"', "${{ github.event_name == 'push' }}", "2027-02-29"):
+            with self.subTest(value=value):
+                api = product_api(ci_yml(self.shas["v0.2.0"], type_check=value), remote_tags=["v0.3.0"])
+                code, out, _ = self.check(api)
+                self.assertEqual(code, 0, out)
+                self.assertIn("まだ取り込んでいない", self.row(out, self.ROW))
+                self.assertNotIn("部品の入力 type-check", out)
+
+    def test_other_commit_run_does_not_pass(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.3.0"]), run_head=OTHER_SHA, remote_tags=["v0.3.0"])
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("pass", self.row(out, self.ROW), out)
+
+    def test_running_by_default_passes(self) -> None:
+        api = product_api(ci_yml(self.shas["v0.3.0"]), answers="_commit: v0.3.0\ntype_check: true\n", remote_tags=["v0.3.0"])
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.row(out, self.ROW).count("pass (型の検査が走り、check が success)"), 2, out)
+        self.assertIn("unknown (見ていない)", self.row(out, "quality.type-check 2〜3"))
+        self.assertNotIn("食い違い", out)
+
+    def test_failing_check_fails(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.3.0"]), conclusion="failure", remote_tags=["v0.3.0"]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail (型の検査は走るが", self.row(out, self.ROW))
+
+    def test_recorded_opt_out_is_defer(self) -> None:
+        ci = ci_yml(self.shas["v0.3.0"], type_check='"false"')
+        api = product_api(ci, answers="_commit: v0.3.0\ntype_check: false\n", record=TYPE_RECORD, remote_tags=["v0.3.0"])
+        code, out, _ = self.check(api)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.row(out, self.ROW).count("unknown (見送り (#43。合格に数えない))"), 2, out)
+        # 整形の検査は見送っていないので、型の検査の見送りに影響されない。
+        self.assertIn("pass (整形の検査が走り", self.row(out, "quality.lint-format 4"))
+        self.assertNotIn("食い違い", out)
+        self.assertNotIn("この点検では見ていない", out)
+
+    def test_opt_out_without_record_fails(self) -> None:
+        # 整形の検査の記録があっても、型の検査の見送りの記録にはならない。
+        ci = ci_yml(self.shas["v0.3.0"], '"false"', '"false"')
+        code, out, _ = self.check(product_api(ci, record=RECORD, remote_tags=["v0.3.0"]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail (記録の無い見送り (ci.yml で type-check が false))", self.row(out, self.ROW))
+        self.assertIn("見送り (#42", self.row(out, "quality.lint-format 4"))
+
+    def test_record_without_opt_out_is_mismatch(self) -> None:
+        _, out, _ = self.check(product_api(ci_yml(self.shas["v0.3.0"]), record=TYPE_RECORD, remote_tags=["v0.3.0"]))
+        self.assertIn("見送りがあるが、型の検査は走っている", self.row(out, self.ROW))
+
+    def test_answer_and_ci_mismatch_is_noted(self) -> None:
+        # 見送りの with: が部品の step に届いていない (競合の直し方を誤った) ときに気づける。
+        api = product_api(
+            ci_yml(self.shas["v0.3.0"]), answers="_commit: v0.3.0\ntype_check: false\n", remote_tags=["v0.3.0"]
+        )
+        _, out, _ = self.check(api)
+        self.assertIn("食い違い: .copier-answers.yml の type_check (false) と、ci.yml で型の検査を走らせるか (true)", out)
+
+    def test_unreadable_input_is_an_error(self) -> None:
+        # 無い日付の形の値でも、例外で止まらずに読めない値として扱う。
+        for value in ("${{ github.event_name == 'push' }}", "2027-02-29"):
+            with self.subTest(value=value):
+                ci = ci_yml(self.shas["v0.3.0"], type_check=value)
+                code, out, _ = self.check(product_api(ci, remote_tags=["v0.3.0"]))
+                self.assertEqual(code, 1, out)
+                self.assertIn("error (型の検査を走らせるかを読めない)", self.row(out, self.ROW))
+                self.assertIn("部品の入力 type-check が true か false でない", out)
+
+
+class RecordForMissingConditionTest(CheckerTestCase):
+    def test_defer_for_a_condition_in_neither_version_is_noted(self) -> None:
+        # 手元の tag が古いときなど、どちらの版にも無い条件の見送りは、判定の行が無い。注意として出す。
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=TYPE_RECORD))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("quality.type-check 1  ", out)
+        self.assertIn("quality.type-check 1 の見送りは、採用した版にも最新の版にも無い条件を指している", out)
+
+    def test_unknown_adopted_version_is_said_so(self) -> None:
+        # 採用した版が分からないときは、その版に条件が無いとは言わない。
+        _, out, _ = self.check(product_api(ci_yml("d" * 40), record=TYPE_RECORD))
+        self.assertIn("quality.type-check 1 の見送りは、最新の版に無い条件を指している (採用した版は分からない)", out)
+        self.assertNotIn("採用した版にも最新の版にも無い", out)
+
+    def test_defer_for_an_unseen_condition_is_noted(self) -> None:
+        record = RECORD.replace("condition: 4", "condition: 1")
+        _, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
+        self.assertIn("quality.lint-format 1 の見送りは、この点検では見ていない", out)
+
+
 class FindingsTest(CheckerTestCase):
     """PR #19 の review の round 1 で見つかった、合格にしてはならない道筋。"""
 
@@ -349,6 +490,21 @@ class FindingsTest(CheckerTestCase):
         code, out, _ = self.check(product_api(ci))
         self.assertEqual(code, 1, out)
         self.assertIn("error (整形の検査を走らせるかを読めない)", self.row(out, "quality.lint-format 4"))
+
+    def test_bad_format_input_is_noted(self) -> None:
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"], '"yes"')))
+        self.assertEqual(code, 1, out)
+        self.assertIn("部品の入力 format-check が true か false でない (式は読まない): 'yes'", out)
+
+    def test_unreadable_component_is_an_error(self) -> None:
+        # 版は分かるのに部品を読めないときは、ci.yml に値が書いてあっても、走らせるかを決めない。
+        with mock.patch.object(ci_evidence.Catalog, "component_inputs", return_value=None):
+            for value in (None, '"true"', '"false"'):
+                with self.subTest(value=value):
+                    api = product_api(ci_yml(self.shas["v0.2.0"], value), record=RECORD)
+                    code, out, _ = self.check(api)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("error (整形の検査を走らせるかを読めない)", self.row(out, "quality.lint-format 4"))
 
     def test_step_if_is_not_passed(self) -> None:
         ci = ci_yml(self.shas["v0.2.0"]) + "        if: github.event_name == 'push'\n"
@@ -374,12 +530,56 @@ class FindingsTest(CheckerTestCase):
                 self.assertEqual(code, 1, out)
                 self.assertIn("error (記録の file を読めない", self.row(out, "quality.lint-format 4"))
 
+    def test_repeated_key_in_the_record_is_an_error(self) -> None:
+        # PyYAML の既定では後の値だけが残り、前に書いた見送りが消えて合格になる。
+        record = RECORD + "exceptions: []\n"
+        code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.row(out, "quality.lint-format 4").count("error (記録の file を読めない"), 2, out)
+        self.assertIn("同じ key が 2 回ある mapping", out)
+
+    def test_special_yaml_in_the_record_is_an_error(self) -> None:
+        # 後の値だけが残る書き方や、変換できない値で、合格にも例外にもしない。
+        for record in (
+            RECORD.replace("    condition: 4\n", "    <<: {condition: 4, condition: 2}\n"),
+            "schema_version: 1\nexceptions: !!map bad\n",
+            RECORD.replace("2027-03-31", "!!timestamp 2027-02-29"),
+            RECORD.replace("issue: 42", "issue: !!int x"),
+            RECORD.replace("issue: 42", "issue: !!bool x"),
+            RECORD.replace("issue: 42", "issue: !!int"),
+            RECORD.replace("issue: 42", "issue: 0x_"),
+            RECORD + "!!value exceptions: []\n",
+            RECORD.replace("    condition: 4\n", "    !!merge []: {condition: 4, condition: 2}\n"),
+            RECORD.replace("    issue: 42\n", "    issue: 42\n    1: a\n    0x1: b\n"),
+        ):
+            with self.subTest(record=record):
+                code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), record=record))
+                self.assertEqual(code, 1, out)
+                self.assertEqual(self.row(out, "quality.lint-format 4").count("error (記録の file を読めない"), 2, out)
+
+    def test_anchors_in_the_workflow_are_read(self) -> None:
+        # GitHub Actions は anchor と alias を受け付けるので、ci.yml にあっても読む。
+        ci = ci_yml(self.shas["v0.2.0"]).replace("  test:\n", "  other: &other\n    steps: []\n  again: *other\n  test:\n")
+        code, out, _ = self.check(product_api(ci))
+        self.assertEqual(code, 0, out)
+        self.assertIn("pass", self.row(out, "quality.lint-format 4"))
+
+    def test_impossible_date_in_the_record_does_not_stop_the_checker(self) -> None:
+        record = RECORD.replace("2027-03-31", "2027-02-29")
+        ci = ci_yml(self.shas["v0.2.0"], '"false"')
+        code, out, _ = self.check(product_api(ci, record=record))
+        self.assertEqual(code, 0, out)
+        self.assertIn("見送り (#42", self.row(out, "quality.lint-format 4"))
+
     def test_other_commit_run_does_not_pass_artifact_conditions(self) -> None:
         code, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), run_head=OTHER_SHA))
         self.assertEqual(code, 1, out)
         for number in ("2", "3", "4"):
             self.assertNotIn("pass", self.row(out, f"testing.ci-test-evidence {number}"), out)
         self.assertIn("fail", self.row(out, "testing.ci-test-evidence 5"))
+        # check の成否を根拠にする条件も、別の commit の run では合格にしない。
+        for condition in ("testing.ci-test-evidence 1", "quality.lint-format 4"):
+            self.assertNotIn("pass", self.row(out, condition), out)
 
     def test_unfinished_check_does_not_pass(self) -> None:
         _, out, _ = self.check(product_api(ci_yml(self.shas["v0.2.0"]), status="in_progress", conclusion=None))
@@ -540,10 +740,6 @@ class ParseTest(unittest.TestCase):
         self.assertIs(ci_evidence.to_bool(False), False)
         self.assertIs(ci_evidence.to_bool("true"), True)
         self.assertIsNone(ci_evidence.to_bool("yes"))
-
-    def test_bad_format_input_is_noted(self) -> None:
-        product = ci_evidence.read_product(ci_yml("a" * 40, '"yes"'), None, None)
-        self.assertIn("format-check が true か false でない", product.problems[0])
 
     def test_two_component_steps_are_noted(self) -> None:
         text = ci_yml("a" * 40) + f"      - uses: kosako/engineering-catalog/actions/python-uv-ci@{'a' * 40}\n"

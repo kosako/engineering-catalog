@@ -7,8 +7,8 @@ usage: ci_evidence.py <owner/repo> [<commit の 40 桁の SHA>] [--json]
   残さない (評価を public な所に置かないため)。
 - 版ごとの要求の条件は、この engineering-catalog の clone の tag から読む。手元の tag が古いと最新の版を取り違えるので、
   remote の tag と比べて知らせる。先に `git fetch --tags` をしておく。
-- 見る条件は、testing.ci-test-evidence の 1〜5 と、quality.lint-format の 4 (整形の検査) だけ。ほかの条件は「見ていない」
-  と出す。
+- 見る条件は、testing.ci-test-evidence の 1〜5、quality.lint-format の 4 (整形の検査)、quality.type-check の 1 (型の検査)
+  だけ。ほかの条件は「見ていない」と出す。
 - 判定は pass / fail / unknown / error。見送り、この版に無い、まだ取り込んでいない、見ていない、は unknown の理由として
   出す。どれも合格には数えない。証跡や記録を確かめられないときも、pass にしない。
 
@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 # 条件の番号の読み方は、要求の文書の形の確かめ (check_requirements) と同じものを使う。YAML は true と false だけを
 # 真偽値と読む (template の出力の確かめと同じ)。
 import check_requirements  # noqa: E402
-from check_rendered_python_uv import _Loader as YamlLoader  # noqa: E402
+from check_rendered_python_uv import _Loader as TemplateYamlLoader  # noqa: E402
 
 CATALOG_REPO = "kosako/engineering-catalog"
 COMPONENT = "kosako/engineering-catalog/actions/python-uv-ci@"
@@ -72,9 +72,67 @@ REMOVED = re.compile(r"\(外した: v\d+\.\d+\.\d+\)")
 
 TESTING = "testing.ci-test-evidence"
 LINT = "quality.lint-format"
-JUDGED = {(TESTING, n) for n in range(1, 6)} | {(LINT, 4)}
+TYPE = "quality.type-check"
+
+
+@dataclass(frozen=True)
+class OptionalCheck:
+    """部品の入力で見送れる検査。要求の条件 1 つに当たる。"""
+
+    requirement: str
+    condition: int
+    input: str  # 部品の入力
+    question: str  # template の質問 (.copier-answers.yml の key)
+    label: str  # 判定の理由に書く名前
+
+
+OPTIONAL_CHECKS = (
+    OptionalCheck(LINT, 4, "format-check", "format_check", "整形の検査"),
+    OptionalCheck(TYPE, 1, "type-check", "type_check", "型の検査"),
+)
+OPTIONAL_BY_CONDITION = {(c.requirement, c.condition): c for c in OPTIONAL_CHECKS}
+JUDGED = {(TESTING, n) for n in range(1, 6)} | set(OPTIONAL_BY_CONDITION)
 
 PASS, FAIL, UNKNOWN, ERROR = "pass", "fail", "unknown", "error"
+
+
+class YamlLoader(TemplateYamlLoader):
+    """人が書いた YAML を読む loader (read_yaml から使う)。template の出力の確かめの読み方を、次の 2 つだけ変える。
+
+    - 同じ key が 2 回ある mapping と、`<<` (ほかの mapping の取り込み) を誤りにする。PyYAML は後の値だけを残すので、前に
+      書いた見送りが消えても気づけない。
+    - 日付の形の値を、文字列のまま読む。PyYAML は日付に変え、無い日付 (2 月 29 日など) があると例外を出す。
+    """
+
+    def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict:
+        keys = [key for key, _ in node.value] if isinstance(node, yaml.MappingNode) else []
+        if any(key.tag == "tag:yaml.org,2002:merge" for key in keys):
+            raise yaml.constructor.ConstructorError(None, None, "<< (ほかの mapping の取り込み) は読まない", node.start_mark)
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(keys):  # 値に変えた後で同じになる key (1 と 0x1 など) も、ここで分かる
+            raise yaml.constructor.ConstructorError(None, None, "同じ key が 2 回ある mapping", node.start_mark)
+        return mapping
+
+
+YamlLoader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:timestamp"]
+    for first, resolvers in TemplateYamlLoader.yaml_implicit_resolvers.items()
+}
+
+
+# YAML を読めないときの例外。PyYAML は、数の形をした値 (0x_ など) を変換できないとき、ValueError を出す。
+YAML_ERRORS = (yaml.YAMLError, ValueError)
+
+
+def read_yaml(text: str) -> object:
+    """人が書いた YAML を読む。型を明示する書き方 (`!!int` などのタグ) は、読まずに誤りにする。
+
+    タグは、重複した key や `<<` を隠したり、変換のときにさまざまな例外を出したりする。読む file のどれにも要らない。
+    """
+    for token in yaml.scan(text):
+        if isinstance(token, yaml.TagToken):
+            raise yaml.YAMLError(f"型を明示する書き方 (タグ) は読まない ({token.start_mark.line + 1} 行目)")
+    return yaml.load(text, Loader=YamlLoader)
 
 
 class ApiError(Exception):
@@ -218,20 +276,19 @@ class Catalog:
             found[name[: -len(".md")]] = {number for number, line in items if not REMOVED.match(line)}
         return found
 
-    def component_default(self, tag: str) -> bool | None:
-        """版の tag の部品の、入力 format-check の既定を返す。読めなければ None。"""
+    def component_inputs(self, tag: str) -> dict[str, object] | None:
+        """版の tag の部品の、入力ごとの既定の値を返す (既定が無い入力は None)。部品を読めなければ None。"""
         text = self.show(tag, COMPONENT_ACTION)
         if text is None:
             return None
         try:
-            action = yaml.load(text, Loader=YamlLoader)
-        except yaml.YAMLError:
+            action = read_yaml(text)
+        except YAML_ERRORS:
             return None
-        try:
-            default = action["inputs"]["format-check"]["default"]
-        except (KeyError, TypeError):
+        inputs = action.get("inputs") if isinstance(action, dict) else None
+        if not isinstance(inputs, dict):
             return None
-        return to_bool(default)
+        return {str(name): value.get("default") if isinstance(value, dict) else None for name, value in inputs.items()}
 
 
 def version_key(tag: str) -> tuple[int, int, int]:
@@ -254,12 +311,14 @@ class Product:
     """product の commit の file から読んだこと。"""
 
     pin: str | None = None
-    format_set: bool = False  # 部品の step に with: format-check を書いているか
-    format_input: bool | None = None  # 書いた値。true か false で読めなければ None (式など)
+    # 部品の step の with: に書いた、検査を走らせるかの入力と、書いたままの値。採用した版の部品がその入力を持つかは、
+    # ここでは分からないので、値の読み取りは optional_check_state でする。
+    inputs: dict[str, object] = field(default_factory=dict)
     check_reflects: bool = False  # check test の成否を、部品の結果とみなせるか
     check_reason: str = ""  # みなせない理由
     answers_commit: str | None = None
-    answers_format: bool | None = None  # .copier-answers.yml の format_check (無ければ None)
+    # .copier-answers.yml にある、検査を走らせるかの質問の答え (真偽値のものだけ)
+    answers: dict[str, bool] = field(default_factory=dict)
     defers: dict[tuple[str, int], dict] = field(default_factory=dict)
     record_error: bool = False  # 記録の file を読めないか、形が違う
     problems: list[str] = field(default_factory=list)
@@ -267,8 +326,8 @@ class Product:
 
 def load_yaml(text: str, where: str, problems: list[str]) -> object:
     try:
-        return yaml.load(text, Loader=YamlLoader)
-    except yaml.YAMLError as error:
+        return read_yaml(text)
+    except YAML_ERRORS as error:
         problems.append(f"{where} を YAML として読めない: {error}")
         return None
 
@@ -307,13 +366,8 @@ def read_product(ci_text: str, answers_text: str | None, record_text: str | None
         else:
             product.problems.append(f"ci.yml: 部品の pin が 40 桁の SHA でない: {ref}")
         inputs = step.get("with")
-        if isinstance(inputs, dict) and "format-check" in inputs:
-            product.format_set = True
-            product.format_input = to_bool(inputs["format-check"])
-            if product.format_input is None:
-                product.problems.append(
-                    f"ci.yml: 部品の入力 format-check が true か false でない (式は読まない): {inputs['format-check']!r}"
-                )
+        if isinstance(inputs, dict):
+            product.inputs = {check.input: inputs[check.input] for check in OPTIONAL_CHECKS if check.input in inputs}
         product.check_reason = _check_reflects(job_key, job, step)
         product.check_reflects = not product.check_reason
     if answers_text is not None:
@@ -321,8 +375,11 @@ def read_product(ci_text: str, answers_text: str | None, record_text: str | None
         if isinstance(answers, dict):
             commit = answers.get("_commit")
             product.answers_commit = commit if isinstance(commit, str) else None
-            fmt = answers.get("format_check")
-            product.answers_format = fmt if isinstance(fmt, bool) else None
+            product.answers = {
+                check.question: answers[check.question]
+                for check in OPTIONAL_CHECKS
+                if isinstance(answers.get(check.question), bool)
+            }
     if record_text is not None:
         _read_record(record_text, product)
     return product
@@ -509,6 +566,8 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
         result[1] = (UNKNOWN, f"check {TEST_CHECK} が終わっていない ({evidence.check_status})")
     elif not evidence.run_from_ci:
         result[1] = (UNKNOWN, f"check {TEST_CHECK} の run が {CI_WORKFLOW} から動いていない")
+    elif evidence.run_head != sha:
+        result[1] = (UNKNOWN, f"check {TEST_CHECK} の run が、見る commit の run でない")
     elif not product.check_reflects:
         result[1] = (UNKNOWN, f"check {TEST_CHECK} の成否を、部品の結果とみなせない ({product.check_reason})")
     elif evidence.check_conclusion == "success":
@@ -577,39 +636,62 @@ def judge_testing(evidence: Evidence, sha: str, product: Product) -> dict[int, t
     return result
 
 
-def judge_lint4(
+def optional_check_state(
+    check: OptionalCheck, product: Product, inputs: dict[str, object] | None, notes: list[str]
+) -> tuple[bool | None, bool]:
+    """(CI の部品がその検査を走らせるか、ci.yml で見送っているか) を返す。走らせるかを読めなければ None。
+
+    inputs は、採用した版の部品の入力と既定 (版が分からないか、部品を読めなければ None)。部品を読めないときは、ci.yml に
+    書いた値を部品がどう扱うかも分からないので、値があっても読めないとする。その版の部品に入力が無ければ、検査そのものが
+    無い。ci.yml に入力が書いてあっても、GitHub は知らせるだけで無視するので、走らせないと読む。
+    """
+    if inputs is None:
+        return None, False
+    if check.input not in inputs:
+        return False, False
+    if check.input not in product.inputs:
+        return to_bool(inputs[check.input]), False
+    written = product.inputs[check.input]
+    runs = to_bool(written)  # 式などで読めなければ None (既定に戻さない)
+    if runs is None:
+        notes.append(f"ci.yml: 部品の入力 {check.input} が true か false でない (式は読まない): {written!r}")
+    return runs, runs is False
+
+
+def judge_optional_check(
+    check: OptionalCheck,
     has_condition: bool,
-    runs_format: bool | None,
-    explicit_false: bool,
+    runs: bool | None,
+    opted_out: bool,
     defer: dict | None,
     record_error: bool,
-    check: tuple[str, str],
+    ci_result: tuple[str, str],
 ) -> tuple[str, str]:
-    """quality.lint-format の 4 (整形の検査) を、1 つの版の基準で判定する。
+    """部品の入力で見送れる検査の条件を、1 つの版の基準で判定する。
 
-    runs_format は、CI の部品が整形の検査を走らせるか (ci.yml の部品の入力、書いていなければ pin の版の部品の既定)。
-    読めなければ None。check は testing.ci-test-evidence 1 の判定 (check test の成否を部品の結果とみなせるかを含む)。
+    runs は CI の部品がその検査を走らせるか (読めなければ None)、opted_out は ci.yml で見送っているか。ci_result は
+    testing.ci-test-evidence 1 の判定 (check test の成否を部品の結果とみなせるかを含む)。
     """
     if not has_condition:
         return (UNKNOWN, "この版に無い条件")
     if record_error:
         return (ERROR, "記録の file を読めない (見送りの有無を確定できない)")
-    if runs_format is None:
-        return (ERROR, "整形の検査を走らせるかを読めない")
+    if runs is None:
+        return (ERROR, f"{check.label}を走らせるかを読めない")
     if defer is not None:
-        if not runs_format:
+        if not runs:
             return (UNKNOWN, f"見送り (#{defer.get('issue')}。合格に数えない)")
-        return (UNKNOWN, "食い違い: 記録の file に見送りがあるが、整形の検査は走っている")
-    if not runs_format:
-        if explicit_false:
-            return (FAIL, "記録の無い見送り (ci.yml で format-check が false)")
-        return (UNKNOWN, "まだ取り込んでいない (pin の版の部品は整形の検査を走らせない)")
-    state, reason = check
+        return (UNKNOWN, f"食い違い: 記録の file に見送りがあるが、{check.label}は走っている")
+    if not runs:
+        if opted_out:
+            return (FAIL, f"記録の無い見送り (ci.yml で {check.input} が false)")
+        return (UNKNOWN, f"まだ取り込んでいない (pin の版の部品は{check.label}を走らせない)")
+    state, reason = ci_result
     if state == PASS:
-        return (PASS, "整形の検査が走り、check が success")
+        return (PASS, f"{check.label}が走り、check が success")
     if state == FAIL:
-        return (FAIL, f"整形の検査は走るが、{reason}")
-    return (state if state == ERROR else UNKNOWN, f"整形の検査は走るが、{reason}")
+        return (FAIL, f"{check.label}は走るが、{reason}")
+    return (state if state == ERROR else UNKNOWN, f"{check.label}は走るが、{reason}")
 
 
 @dataclass
@@ -654,17 +736,16 @@ def build_report(
     if product.answers_commit and adopted and product.answers_commit != adopted:
         notes.append(f"template の版 ({product.answers_commit}) と部品の pin の版 ({adopted}) が違う (copier update の前など)")
 
-    if adopted is None:
-        runs_format = None  # 版の分からない部品が入力をどう扱うかは分からない
-    elif product.format_set:
-        runs_format = product.format_input  # 式などで読めなければ None (既定に戻さない)
-    else:
-        runs_format = catalog.component_default(adopted) if adopted else None
-    if product.answers_format is not None and runs_format is not None and product.answers_format != runs_format:
-        notes.append(
-            f"食い違い: .copier-answers.yml の format_check ({str(product.answers_format).lower()}) と、"
-            f"ci.yml で整形の検査を走らせるか ({str(runs_format).lower()}) が違う"
-        )
+    # 版の分からない部品が入力をどう扱うかは分からないので、採用した版を決められないときは読まない。
+    component_inputs = catalog.component_inputs(adopted) if adopted else None
+    states = {check: optional_check_state(check, product, component_inputs, notes) for check in OPTIONAL_CHECKS}
+    for check, (runs, _) in states.items():
+        answer = product.answers.get(check.question)
+        if answer is not None and runs is not None and answer != runs:
+            notes.append(
+                f"食い違い: .copier-answers.yml の {check.question} ({str(answer).lower()}) と、"
+                f"ci.yml で{check.label}を走らせるか ({str(runs).lower()}) が違う"
+            )
 
     testing = judge_testing(evidence, sha, product)
     bases = {"adopted": catalog.conditions(adopted) if adopted else None, "latest": catalog.conditions(latest)}
@@ -690,11 +771,12 @@ def build_report(
                 if name == TESTING:
                     cells.append(testing[number] if has else (UNKNOWN, "この版に無い条件"))
                 else:
+                    check = OPTIONAL_BY_CONDITION[(name, number)]
                     cells.append(
-                        judge_lint4(
+                        judge_optional_check(
+                            check,
                             has,
-                            runs_format if product.pin else None,
-                            product.format_input is False,
+                            *states[check],
                             product.defers.get((name, number)),
                             product.record_error,
                             testing[1],
@@ -703,9 +785,14 @@ def build_report(
             rows.append((name, str(number), cells[0], cells[1]))
         if unseen:
             rows.append((name, _span(unseen), (UNKNOWN, "見ていない"), (UNKNOWN, "見ていない")))
-    for key in product.defers:
-        if key not in JUDGED:
-            notes.append(f"{RECORD}: {key[0]} {key[1]} の見送りは、この点検では見ていない")
+    for name, number in product.defers:
+        if (name, number) not in JUDGED:
+            notes.append(f"{RECORD}: {name} {number} の見送りは、この点検では見ていない")
+        elif not any(number in (conditions or {}).get(name, set()) for conditions in bases.values()):
+            missing = "採用した版にも最新の版にも無い条件を指している"
+            if bases["adopted"] is None:
+                missing = "最新の版に無い条件を指している (採用した版は分からない)"
+            notes.append(f"{RECORD}: {name} {number} の見送りは、{missing}")
     return Report(repo, sha, product.pin, adopted, product.answers_commit, latest, notes, rows)
 
 
