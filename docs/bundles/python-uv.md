@@ -1,19 +1,20 @@
 # python-uv (Python + uv)
 
 - 層: stack ごとの組み合わせ
-- 状態: v0.1.0 で入れ、v0.2.0 で整形の検査を既定で走らせるようにした
+- 状態: v0.1.0 で入れ、v0.2.0 で整形の検査を既定で走らせるようにした。型の検査は、v0.2.0 の次の版から既定で走る
 
 ## 当てはまる repo
 
 - Python の project で、依存を uv で管理している (`pyproject.toml` と `uv.lock`)。
 - Python の版を `.python-version` で固定している。
-- lint に ruff、test に pytest を使っている。
+- lint に ruff、test に pytest を使っている。型の検査には mypy を使う (まだ入れていない repo は、下の
+  「型の検査を始める」で入れるか、見送る)。
 
 ## 部品
 
 | 部品 | 置き場 | 中身 | 入る Issue |
 | --- | --- | --- | --- |
-| composite action `python-uv-ci` | `actions/python-uv-ci/` | uv を入れる、`uv sync --locked`、`ruff check`、`ruff format --check` (既定で走らせる。入力で外せる)、pytest、結果の JUnit XML を残す | #6 |
+| composite action `python-uv-ci` | `actions/python-uv-ci/` | uv を入れる、`uv sync --locked`、`ruff check`、`ruff format --check` と mypy (どちらも既定で走らせる。入力で外せる)、pytest、結果の JUnit XML を残す | #6、#61 |
 | Copier の template `python-uv` | `templates/python-uv/` | 呼ぶ側の `ci.yml` (job の枠と checkout、部品を呼ぶ step)、`dependabot.yml`、ruff の共通の規則 `ruff-base.toml` | #7 |
 
 product の repo では、部品は `ci.yml` の step から 40 桁の SHA で pin して呼びます。更新は Dependabot が届けます。
@@ -29,7 +30,12 @@ template で置いた file の更新は、agent が `copier update` を走らせ
 | [deps.update-automation](../requirements/deps.update-automation.md) の 2〜4 | template の `dependabot.yml` が、`github-actions` と `uv` を見て、cooldown と groups を持つ |
 | [quality.lint-format](../requirements/quality.lint-format.md) の 1、2 | 部品が `uv run ruff check` を走らせる。ruff は repo の `uv.lock` の版で動くので、手元と CI で同じ版になる |
 | quality.lint-format の 3 | template が `ruff-base.toml` を置き、repo の `pyproject.toml` が `extend` で読む (下の「最初に 1 回だけすること」) |
-| quality.lint-format の 4 | 部品が、既定で `uv run ruff format --check` を走らせる。見送るときは、template の質問 `format_check` の答えを false にする (下の「部品の入力の変え方」) |
+| quality.lint-format の 4 | 部品が、既定で `uv run ruff format --check` を走らせる。見送るときは、template の質問 `format_check` の答えを false にする (下の「検査を見送る」) |
+| [quality.type-check](../requirements/quality.type-check.md) の 1 | 部品が、既定で `uv run mypy` を走らせる。見送るときは、template の質問 `type_check` の答えを false にする (下の「検査を見送る」) |
+| quality.type-check の 2 | mypy は repo の `uv.lock` の版で動く。部品は引数を渡さず、mypy が repo の `pyproject.toml` の `[tool.mypy]` を読む。手元の `uv run mypy` と同じ検査になる |
+| quality.type-check の 3 | repo が `files` に本体の全部を書く。部品は `files` があるかだけを見る。全部を指しているかは review で見る (下の「型の検査を始める」) |
+| quality.type-check の 4 | repo が `disallow_untyped_defs = true` を書く。部品が、全体でこの設定が抜けていれば CI を落とす。一部だけを緩めた所は review で見る |
+| quality.type-check の 5 | repo が型の情報だけの package (stubs) を入れ、無い library だけを設定で外す。部品が、全体で外す設定があれば CI を落とす。library ごとの外し方は review で見る |
 | [testing.ci-test-evidence](../requirements/testing.ci-test-evidence.md) の 1、2 | 部品が `uv run pytest` を走らせ、結果を JUnit XML で artifact に残す (14 日、失敗した run でも) |
 | testing.ci-test-evidence の 3 | pytest は、test が 0 件だと終了 code 5 で失敗する (pytest 9.2.0 で確かめた)。CI が落ちる |
 | testing.ci-test-evidence の 4 | pytest は、全部 skip でも成功で終わる (同じく確かめた)。点検 (`checks/ci-evidence/`) が JUnit XML を読んで見る |
@@ -81,6 +87,7 @@ Hypothesis には、組み込みの設定が 2 つあります。`ci` と `defau
 | 入力 | 既定 | 何を変えるか |
 | --- | --- | --- |
 | `format-check` | `true` (v0.1.0 は `false`) | `ruff format --check` を走らせるか |
+| `type-check` | `true` (v0.2.0 までの部品には無い) | mypy と、その前の設定の確認を走らせるか |
 | `pytest-args` | `-q` | pytest に渡す引数 |
 
 uv の版は入力にせず、部品の中で固定します。全部の repo が同じ版の uv で動きます。
@@ -92,43 +99,64 @@ test の結果は `${{ runner.temp }}/python-uv-ci/junit.xml` に書き、artifa
 
 template で置いた `ci.yml` では、部品の入力を Copier の質問の答えで変えます。部品の step に `with:` を手で足しません。
 部品の pin の行は版ごとに変わるので、そのすぐ下に手で足した行は、`copier update` のたびに競合します (Copier 9.19.1 で
-確かめた)。
-
-template は、pin の行のすぐ上と下に、印の comment の行 (`# ---- … ----`) を置きます。この 2 行は版をまたいで変えません。
-pin の行のすぐ隣の行が変わると、Dependabot が先に pin を上げた repo で、`copier update` が pin の行と競合するためです。
-印の行があるので、Dependabot が先に pin を上げていても、答えを変える `copier update` は競合しません (同じく確かめた)。
-template を直すときも、この 2 行は変えません (engineering-catalog の CI が確かめる)。
+試した)。
 
 | 質問 | 既定 | 答えで変わること |
 | --- | --- | --- |
-| `format_check` | `true` | false にすると、部品の step に `with: format-check: "false"` を書き、整形の検査を見送る |
+| `format_check` | `true` | false にすると、部品の step に `with:` と `format-check: "false"` を書き、整形の検査を見送る |
+| `type_check` | `true` | false にすると、部品の step に `with:` と `type-check: "false"` を書き、型の検査を見送る |
 
 `pytest-args` には、まだ質問がありません。変えたい repo が出たら、engineering-catalog に質問を足した版を出してから使います。
 
-### 整形の検査を見送る
+### 目印の行
 
-整形がすぐにそろえられない repo は、答えを false にして当て、外す理由と見直す時期を記録します
-([要求の README](../requirements/README.md#外すときの記録の置き場))。
+template は、部品の step のまわりに、目印の comment の行 (`# ---- … ----`) を 3 つ置きます。この 3 行は、template を直す
+ときも、文と位置を変えません (engineering-catalog の CI が確かめる)。
+
+| 置く所 | 無いと困ること |
+| --- | --- |
+| 部品の pin の行のすぐ上と、すぐ下 | Dependabot が先に pin を上げた repo で、`copier update` が pin の行と競合する |
+| 部品の step の最後 (`with:` があれば、その後) | すぐ下に自分の job を足した repo で、見送りの答えを変えるたびに `copier update` が競合する |
+
+repo に固有の step と job は、3 つ目の目印の行より下に足します。3 つの行がそろっていれば、Dependabot が先に pin を上げて
+いても、下に自分の job があっても、答えを変える `copier update` は競合しません (Copier 9.19.1 で試した)。
+
+### 検査を見送る
+
+整形の検査と型の検査は、すぐに通せない repo では見送れます。答えを false にして、新しい版を当てます。部品の pin も同じ版に
+なるので、PR は 1 本で済みます。
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref <今の版> --data format_check=false
+uvx --from copier==9.19.1 copier update --defaults --vcs-ref <新しい版> --data type_check=false
 ```
 
-質問の無い版 (v0.1.0) で当てた repo は、新しい版を取り込む前に見送りを入れることがあります。たとえば、Dependabot が
-新しい版の PR を出し、整形の検査で CI が落ちたときです。そのときは、新しい版を答え false で当てた出力から、部品の step のまわり
-(上の comment から `with:` の 2 行まで) を写した PR を先に入れます。pin の行だけは、今の行のままにします。1 文字でも
-違うと、後の `copier update` で競合します。写した後の `copier update` では、答えを false にして当てます。
+- 整形の検査は `--data format_check=false` です。両方を見送るときは、`--data` を 2 つ並べます。
+- 今の版のまま見送るときは、`--vcs-ref` に今の版を書きます。
+- Dependabot が出した新しい版の PR が、検査で落ちたときも同じです。その PR は merge せず、この PR を先に入れます。入れると、
+  Dependabot の PR は要らなくなります。
 
-v0.1.0 で当てた repo は、見送らない場合も、v0.2.0 への `copier update` で 1 回だけ競合します。v0.2.0 で、pin の行の
-すぐ隣に印の行が入るためです。template の側 (`after updating` の側) を採って直します。
+同じ PR で、記録の file (`.github/engineering-catalog.yaml`) に例外を書きます。file の全体の形は、
+[要求の README](../requirements/README.md#記録の-file-の形) にあります。
 
-```sh
-# 写す元を、repo の外の空の directory に描く
-uvx --from copier==9.19.1 copier copy --vcs-ref <新しい版> --defaults --data format_check=false gh:kosako/engineering-catalog <空の directory>
+```yaml
+  - requirement: quality.type-check
+    condition: 1
+    decision: defer
+    reason: 今ある誤りを、何本かの PR に分けて直すため
+    review_when: 2027-03-31
+    issue: 123
 ```
 
-見送りを外すときは、整形をそろえてから、答えを true にして当てます (`--data format_check=true`)。`with:` の 2 行が
-消えます。
+整形の検査では、`requirement` を `quality.lint-format`、`condition` を `4` にします。
+
+型の検査の見送りは、次の順で終えます。
+
+1. 見送ったまま、mypy と設定を入れる PR を出す (下の「型の検査を始める」)。手元の `uv run mypy` で、誤りを見られるように
+   なる。
+2. 誤りを、何本かの PR に分けて直す。この間に入った新しい誤りは、CI では止まらない。
+3. 誤りが 0 件になったら、答えを true にして当て (`--data type_check=true`)、記録の例外を消す。
+
+整形の検査の見送りは、整形をそろえてから、答えを true にして当て (`--data format_check=true`)、記録の例外を消します。
 
 ## template の当て方と更新
 
@@ -136,8 +164,9 @@ template は、engineering-catalog の tag を指定して当てます。tag の
 版の名前にならず、Dependabot の pin の検査を通りません。Copier の版は固定して使います。
 
 ```sh
-# 最初に当てる (template から作っていない repo では、既にある file を上書きするので、差分を PR で見る)
-uvx --from copier==9.19.1 copier copy --vcs-ref v0.2.0 --defaults --overwrite gh:kosako/engineering-catalog .
+# 最初に当てる (template から作っていない repo では、既にある file を上書きするので、差分を PR で見る)。版は、GitHub の
+# release の一番新しいもの
+uvx --from copier==9.19.1 copier copy --vcs-ref <一番新しい版> --defaults --overwrite gh:kosako/engineering-catalog .
 
 # 新しい版を当てる。版は、Dependabot が部品の pin を上げた版にする (ci.yml の pin の comment)
 uvx --from copier==9.19.1 copier update --defaults --vcs-ref <Dependabot が上げた版>
@@ -145,15 +174,21 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref <Dependabot が上�
 
 - `copier update` では、Dependabot が上げた版を `--vcs-ref` で指します。指さないと、一番新しい tag まで上がります。
   cooldown で待っている版まで先に入り、部品の pin が Dependabot の版とずれます。
-- repo で足した変更は残ります。ぶつかった所には印 (`<<<<<<<`) が入ります。Copier はぶつかっても exit 0 で終わるので、
-  当てた後に `git status --short` で `UU` の file が無いかを確かめ、あれば直してから PR にします。
-
+- repo で足した変更は残ります。競合した所には、git の競合の形 (`<<<<<<<`) が入ります。Copier は競合しても exit 0 で
+  終わるので、当てた後に `git status --short` で `UU` の file が無いかを見て、あれば直してから PR にします。
+- `ci.yml` が競合するのは、次のときです (Copier 9.19.1 で試した)。どれにも当たらない repo では、競合しませんでした。
+  - 部品の step のすぐ下に自分の job がある repo に、3 つ目の目印の行を持つ版 (v0.2.0 の次の版) を初めて当てるとき。
+    この 1 回だけです。template の行 (`after updating` の側) を上に、自分の job (`before updating` の側) を下に残します。
+    逆にすると、見送りの `with:` が自分の job の末尾の step に付き、部品に届きません。
+  - v0.1.0 で当てた repo で、Dependabot が上げた pin の PR を先に merge したとき。v0.1.0 では、pin の行の上下に目印の行が
+    無いためです。template の側を採ります。
+  - template が置いた行 (comment を含む) を書き換えてあり、新しい版でも同じ所が変わったとき。
 - template は `--trust` なしで動きます。任意の command を走らせる機能 (Jinja の拡張、`_tasks`、`_migrations`) を使って
   いないためです。
 - 既にある file がある repo に、`--overwrite` を付けずに当てると、Copier はぶつかりを知らせて何も書かずに止まります。
 - template が置く `ci.yml` の部品の pin は、template の版と同じ commit を指します。Dependabot が先に pin を上げていても、
   同じ版の `copier update` の結果と同じ行になるので、ぶつかりません (Copier 9.19.1 で確かめた)。pin の行のすぐ隣の行が
-  変わらないことが前提で、そのために印の行を置いています (上の「部品の入力の変え方」)。
+  変わらないことが前提で、そのために目印の行を置いています (上の「目印の行」)。
 - template の中の外部の action の pin (例: `actions/checkout`) は、Dependabot が上げません (template の file は `.jinja`
   で終わるため)。engineering-catalog の版を切るときに、手で上げます。そのときは、この repo の CI が照らす期待値
   (`scripts/check_rendered_python_uv.py`) も直します。product の側の pin は、product の Dependabot が上げます。
@@ -162,8 +197,12 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref <Dependabot が上�
 
 ## 最初に 1 回だけすること
 
-`pyproject.toml` には、依存や build の設定など、product に固有の中身が多いので、template には持たせません。最初に
-template を当てるとき、ruff の設定を次の形に書き換えます。
+`pyproject.toml` には、依存や build の設定など、product に固有の中身が多いので、template には持たせません。template を
+当てるときに、ruff と mypy の設定を手で書きます。
+
+### ruff の設定を書き換える
+
+ruff の設定を、次の形に書き換えます。
 
 ```toml
 [tool.ruff]
@@ -182,18 +221,64 @@ extend = "ruff-base.toml"
 
 この重なり方は、ruff 0.17.6 で確かめました。
 
+### 型の検査を始める
+
+型の検査は既定で走ります。mypy か設定が無いと CI が落ちるので、template を当てる PR で、次の 4 つをします。誤りが多くて
+すぐに直せない repo は、先に見送ります (上の「検査を見送る」)。見送っている間は、mypy も設定も要りません。
+
+1. `uv add --dev mypy` で、mypy を開発用の依存に入れる。CI は `uv.lock` の版で動く。
+2. `pyproject.toml` に、次の設定を書く。
+
+   ```toml
+   # 型の検査 (engineering-catalog の要求 quality.type-check)
+   [tool.mypy]
+   files = ["src/example"]        # 本体の全部。配る package に書いた場所と同じにする
+   disallow_untyped_defs = true   # 引数や戻り値の型の書き漏れを誤りにする
+   ```
+
+3. `uv run mypy` を走らせ、型の情報が無い library の誤り (`import-untyped`) を先に片付ける。
+   - mypy が `Hint:` で package の名前を出したら、それを `uv add --dev` で入れる。
+   - 名前が出ないときも、PyPI で `types-<library の名前>` と `<library の名前>-stubs` を探す。mypy が案内しないものもある。
+     入れる前に、どの project が配っているかを見る。
+   - どちらも無いときだけ、library ごとに外し、理由を comment に書く。
+
+     ```toml
+     [[tool.mypy.overrides]]
+     # example_lib は型の情報を持たず、stubs も無い
+     module = ["example_lib", "example_lib.*"]
+     ignore_missing_imports = true
+     ```
+
+4. 残った誤りを直す。
+
+部品は、mypy の前に `pyproject.toml` の全体の設定を見て、次のどれかに当たれば、理由を出して CI を落とします。
+
+- mypy が `uv.lock` に無い。
+- `[tool.mypy]` に `files` が無い。
+- `disallow_untyped_defs` が true でない (`strict = true` でもよい)。
+- 型の情報が無い library の誤り、型の書き漏れの誤り、誤りの全部のどれかを、全体で消している。
+- `mypy.ini` か `.mypy.ini` がある。mypy が、`pyproject.toml` の設定を読まなくなるため。
+
+次の 3 つは CI で止まらないので、review で見ます。
+
+- `files` が、本体の全部を指しているか。`exclude` で本体の file を外していないか。
+- 本体の module を緩める `[[tool.mypy.overrides]]` が無いか。緩めるときは、記録の file に条件 3 か 4 の例外を書く。
+- file の中に、検査を緩める `# mypy:` の行が無いか。
+
+mypy の動きは、2.4.1 で試しました。
+
 ## 決まりやすい構造
 
 この組み合わせを選ぶと、部品と template の作りから、次のことが決まりやすくなります。技術ごとの傾向は、
 [Python](../technologies/python.md) と [pytest](../technologies/pytest.md) の項目にあります。
 
-- repo の root が、1 つの Python の project になる。部品が、root で依存を入れ、ruff と pytest を走らせるため。
+- repo の root が、1 つの Python の project になる。部品が、root で依存を入れ、ruff、mypy、pytest を走らせるため。
   1 つの repo に複数の project を置く形は、試していない。
 - 確かめる Python の版は、`.python-version` の 1 つになる。複数の版で走らせる形 (matrix) には、まだ対応していない。
-- lint、整形の検査、test が、1 つの job の中で順に走る。整形の検査は既定で走り、見送ることもできる。
+- lint、整形の検査、型の検査、test が、1 つの job の中で順に走る。整形の検査と型の検査は既定で走り、見送ることもできる。
   前の検査が落ちると、後の検査は走らない。test の全部が、1 回の pytest で、job の時間の上限
   (template の既定は 15 分) に収まる前提になる。
 - template が置く job は、DB の server のような service を持たない。service が要る test は、そのままでは走らない。
-- ruff と pytest は、product の依存に入り、`uv.lock` の版で動く。
-- 型の検査は走らない。部品に step が無いので、型の注釈は、product が道具を足さない限り確かめられない。
-- 部品が見るのは、lint と test まで。build、配布、deploy は持たないので、product ごとに決める。
+- ruff、mypy、pytest は、product の依存に入り、`uv.lock` の版で動く。
+- 型の検査は、product の Python の環境で動く。型の情報を持つ library の版を上げる変更でも、型の誤りで CI が落ちうる。
+- 部品が見るのは、lint、型の検査、test まで。build、配布、deploy は持たないので、product ごとに決める。

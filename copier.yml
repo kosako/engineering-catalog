@@ -18,3 +18,8 @@ format_check:
   type: bool
   help: 整形の検査 (ruff format --check) を走らせるか。見送るときは false にし、理由と見直す時期を product の記録に書く
   default: true
+
+type_check:
+  type: bool
+  help: 型の検査 (mypy) を走らせるか。見送るときは false にし、理由と見直す時期を product の記録に書く
+  default: true

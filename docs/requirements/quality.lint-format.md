@@ -36,4 +36,4 @@
 
 品質の基準なので、product の repo の file に、理由と見直す時期を書きます
 ([要求の README](README.md#外すときの記録の置き場))。組み合わせが外し方を持つときは、それに従います。python-uv では、
-条件 4 を template の質問 `format_check` の答えで外します ([組み合わせの文書](../bundles/python-uv.md#部品の入力の変え方))。
+条件 4 を template の質問 `format_check` の答えで外します ([組み合わせの文書](../bundles/python-uv.md#検査を見送る))。

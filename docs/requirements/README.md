@@ -68,7 +68,7 @@ exceptions:
 - template では配りません。product の PR が書きます。Copier の管理の外なので、`copier update` で競合しません。
 - 使う部品と版は書きません。同じことを 2 か所に書くと、道具が直す側とずれるためです。
 - CI の動きの変更と合わせて書きます。組み合わせが外し方を持つときは、それに従います (例: python-uv では、質問
-  `format_check` の答えを false にする。[組み合わせの文書](../bundles/python-uv.md#部品の入力の変え方))。
+  `format_check` か `type_check` の答えを false にする。[組み合わせの文書](../bundles/python-uv.md#検査を見送る))。
 - 記録した条件は、合格に数えません。点検 (`checks/ci-evidence/`) が、CI の動きと記録の食い違い (記録の無い見送り、見送っていない
   記録) も知らせます。
 

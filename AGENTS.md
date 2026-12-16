@@ -26,8 +26,9 @@
 - 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。
   CI の zizmor が、tag の pin と、版の comment の食い違いを落とす。版の comment が無いことは見ないので、review で見る。
   zizmor の版は Dependabot が上げないので、手で上げる (`self-check.yml` の zizmor の版を全部揃える)。
-- template の `ci.yml` の部品の pin の行の、すぐ上と下の印の comment の行は変えない。変えると、Dependabot が先に pin を
-  上げた product で `copier update` が競合する (`docs/bundles/python-uv.md`)。CI の `check_rendered_python_uv.py` が確かめる。
+- template の `ci.yml` の、目印の comment の行 3 つ (部品の pin の行のすぐ上と下、部品の step の最後) は、文も位置も
+  変えない。変えると、Dependabot が先に pin を上げた product や、部品の step の下に自分の job がある product で、
+  `copier update` が競合する (`docs/bundles/python-uv.md` の「目印の行」)。CI の `check_rendered_python_uv.py` が確かめる。
 - `.github/repo-baseline.json` の `required_checks` は、default branch が必須にする check の名前の一覧。CI の job の
   名前を変える・消すときは、同じ変更で一覧も直す。
 
