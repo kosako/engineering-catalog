@@ -5,6 +5,7 @@
 
 | ID | 要旨 |
 | --- | --- |
+| [design.auth-boundary](design.auth-boundary.md) | 認証、認可、課金を中心の機能と分けているかを、code と構成のどこで見るか |
 | [testing.real-conditions](testing.real-conditions.md) | 外の service の応答、起動の環境、DB の種類を、いつ本物に近い形で見て、分かったことをどう残すか |
 | [testing.writing-tests](testing.writing-tests.md) | 例を書く test に、どの書き方を、どの場面で加えるか |
 
