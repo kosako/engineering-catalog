@@ -90,9 +90,9 @@ product は、まだありません。
 
 - 依存と CI は、上の「入力を道具に作らせる test」と同じです。dev の依存に `hypothesis` があれば、加えるものは
   ありません。pytest が、ほかの test と一緒に走らせます。
-- 操作は、machine の class のメソッドとして書きます。何も設定しなければ、列は最大 100 本で、1 本の列は最大 50 段です。
-  本数の上限は `max_examples` で、1 本の長さの上限は `stateful_step_count` で変えます。作られる本数は、上限より少ない
-  ことがあります。
+- 操作は、machine の class のメソッドとして書きます。何も設定しなければ、最後まで通った列を最大 100 本まで試し、
+  1 本の列は最大 50 段です。本数の上限は `max_examples` で、1 本の長さの上限は `stateful_step_count` で変えます。
+  試す本数は上限より少ないことがあります。反例を縮めるときは、これとは別に列を試します。
 - 何も設定しなければ、1 件ごとの時間の上限は無く、health check も止まっています。設定を変えるときは、machine の設定を
   土台にして作ります。例えば `Machine.TestCase.settings = settings(Machine.TestCase.settings, max_examples=200)`
   のように書きます。土台にせずに置き換えると、`default` の設定では 200 ミリ秒の上限が戻り、health check も効きます。
