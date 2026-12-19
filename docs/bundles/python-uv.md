@@ -90,16 +90,19 @@ product は、まだありません。
 
 - 依存と CI は、上の「入力を道具に作らせる test」と同じです。dev の依存に `hypothesis` があれば、加えるものは
   ありません。pytest が、ほかの test と一緒に走らせます。
-- 操作は、machine の class のメソッドとして書きます。何も設定しなければ、列を 100 本作り、1 本の列は 50 段までです。
-  本数は `max_examples` で、1 本の長さの上限は `stateful_step_count` で変えます。
+- 操作は、machine の class のメソッドとして書きます。何も設定しなければ、列は最大 100 本で、1 本の列は最大 50 段です。
+  本数の上限は `max_examples` で、1 本の長さの上限は `stateful_step_count` で変えます。作られる本数は、上限より少ない
+  ことがあります。
 - 何も設定しなければ、1 件ごとの時間の上限は無く、health check も止まっています。設定を変えるときは、machine の設定を
   土台にして作ります。例えば `Machine.TestCase.settings = settings(Machine.TestCase.settings, max_examples=200)`
   のように書きます。土台にせずに置き換えると、`default` の設定では 200 ミリ秒の上限が戻り、health check も効きます。
-- `ci` の設定では、乱数の種を machine の class から決め、毎回同じ列を試します。`--hypothesis-seed` を渡しても、列は
-  変わりません。class の中身か Hypothesis の版を変えると、列が変わりえます。comment と空行だけの変更では、変わりません。
+- `ci` の設定では、乱数の種を machine の class から決めます。上の小節と同じく、machine の class、入力の作り方、
+  Hypothesis の版、Python の版のどれも変えず、test が通っている間は、毎回、同じ列が試されます。`--hypothesis-seed` を
+  渡しても、列は変わりません。class に comment を足すだけの変更では、列は変わりませんでした。
 - 上の「入力を道具に作らせる test」と同じく、test を書いたときと、操作や性質を変えたときに、`default` の設定で
   1 回走らせます。`ci` の設定で作る列に無い順は、何度走らせても試されないためです。
-- 落ちた test は、反例の列を縮めるのに時間がかかることがあります。縮める時間の上限は 300 秒です。
+- 落ちた test は、反例の列を縮めるのに時間がかかることがあります。Hypothesis は、縮める処理を打ち切る目安を 300 秒に
+  しています。
 
 上の内容は、Hypothesis 6.170.27 と 6.170.33 の source を読み、小さな test を走らせて確かめたものです。
 
