@@ -86,7 +86,7 @@ Hypothesis には、組み込みの設定が 2 つあります。`ci` と `defau
 
 [testing.writing-tests](../guidelines/testing.writing-tests.md) の「操作の列を道具に作らせる test」にも、Hypothesis を
 使います。操作の列を作る仕組み (`hypothesis.stateful` の `RuleBasedStateMachine`) が入っています。暫定です。使った
-product は、まだありません。
+product は、まだ 1 つです。
 
 - 依存と CI は、上の「入力を道具に作らせる test」と同じです。dev の依存に `hypothesis` があれば、加えるものは
   ありません。pytest が、ほかの test と一緒に走らせます。
@@ -103,6 +103,16 @@ product は、まだありません。
   1 回走らせます。`ci` の設定で作る列に無い順は、何度走らせても試されないためです。
 - 落ちた test は、反例の列を縮めるのに時間がかかることがあります。Hypothesis は、縮める処理を打ち切る目安を 300 秒に
   しています。
+- Hypothesis は、1 本の列ごとに、使う操作 (rule) を選んで列を作ります。必要な操作がそろわない列もあり、rule が多いほど、
+  そろう列は少なくなりがちです。指針の、作られにくい列の直し方のうち、似た操作を 1 つにまとめる形は、rule の数を
+  減らすことに当たります。対象の数を減らす形と、値を選ばれやすくする形は、rule の数を変えずに使えます。
+- ある操作を含んだ列の割合は、`event()` で目印を付け、`--hypothesis-show-statistics` で読めます。出る数字は、その目印を
+  含んだ列の割合で、1 本の列に何回出たかは分かりません。回数を見るときは、test の中で自分で数えます。`event()` は
+  test の中でしか呼べません。統計に出る `Retried draw ... to satisfy filter` は、条件に合わない候補を選び直したことを
+  示します。列を捨てたことや、その原因が precondition だったことまでは分かりません。
+- `default` の設定では、落ちた列が `.hypothesis/` に残り、次に走らせたときに先に試されます。直しを外して test が
+  落ちることを見た後は、直しを戻した code で、まず残った列が通ることを見ます。新しく作る列だけで試したいときは、
+  その run に限って `database=None` を指定するか、環境変数 `HYPOTHESIS_STORAGE_DIRECTORY` で保存先を分けます。
 
 上の内容は、Hypothesis 6.170.27 と 6.170.33 の source を読み、小さな test を走らせて確かめたものです。
 
