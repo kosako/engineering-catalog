@@ -86,7 +86,7 @@ Hypothesis には、組み込みの設定が 2 つあります。`ci` と `defau
 
 [testing.writing-tests](../guidelines/testing.writing-tests.md) の「操作の列を道具に作らせる test」にも、Hypothesis を
 使います。操作の列を作る仕組み (`hypothesis.stateful` の `RuleBasedStateMachine`) が入っています。暫定です。使った
-product は、まだありません。
+product は、まだ 1 つです。
 
 - 依存と CI は、上の「入力を道具に作らせる test」と同じです。dev の依存に `hypothesis` があれば、加えるものは
   ありません。pytest が、ほかの test と一緒に走らせます。
@@ -103,6 +103,13 @@ product は、まだありません。
   1 回走らせます。`ci` の設定で作る列に無い順は、何度走らせても試されないためです。
 - 落ちた test は、反例の列を縮めるのに時間がかかることがあります。Hypothesis は、縮める処理を打ち切る目安を 300 秒に
   しています。
+- Hypothesis は、1 本の列ごとに、一部の操作 (rule) を止めて列を作ります。rule が多いと、必要な操作がそろう列が
+  少なくなります。指針の、作られにくい列の直し方 (似た操作を 1 つにまとめる、など) は、rule の数を減らす形で当てます。
+- 列の中で何回作られたかは、`event()` で目印を付け、`--hypothesis-show-statistics` で読めます。出る数字は件数ではなく、
+  その目印を含んだ列の割合です。`event()` は test の中でしか呼べません。precondition を満たせない列は捨てられ、統計に
+  `Retried draw ... to satisfy filter` が出ます。
+- `default` の設定では、落ちた列が `.hypothesis/` に残り、次に走らせたときに先に試されます。直しを外して test が
+  落ちることを見た後は、`.hypothesis/` を消してから、元の code で走らせ直します。
 
 上の内容は、Hypothesis 6.170.27 と 6.170.33 の source を読み、小さな test を走らせて確かめたものです。
 
