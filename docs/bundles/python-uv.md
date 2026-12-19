@@ -82,6 +82,27 @@ Hypothesis には、組み込みの設定が 2 つあります。`ci` と `defau
 - 性質の test を書いたときと、入力の作り方を変えたときに、`default` の設定で 1 回走らせます。`ci` が選ばれる所では、
   `pytest --hypothesis-profile=default` で選べます。
 
+### 操作の列を道具に作らせる test
+
+[testing.writing-tests](../guidelines/testing.writing-tests.md) の「操作の列を道具に作らせる test」にも、Hypothesis を
+使います。操作の列を作る仕組み (`hypothesis.stateful` の `RuleBasedStateMachine`) が入っています。暫定です。使った
+product は、まだありません。
+
+- 依存と CI は、上の「入力を道具に作らせる test」と同じです。dev の依存に `hypothesis` があれば、加えるものは
+  ありません。pytest が、ほかの test と一緒に走らせます。
+- 操作は、machine の class のメソッドとして書きます。何も設定しなければ、列を 100 本作り、1 本の列は 50 段までです。
+  本数は `max_examples` で、1 本の長さの上限は `stateful_step_count` で変えます。
+- 何も設定しなければ、1 件ごとの時間の上限は無く、health check も止まっています。設定を変えるときは、machine の設定を
+  土台にして作ります。例えば `Machine.TestCase.settings = settings(Machine.TestCase.settings, max_examples=200)`
+  のように書きます。土台にせずに置き換えると、`default` の設定では 200 ミリ秒の上限が戻り、health check も効きます。
+- `ci` の設定では、乱数の種を machine の class から決め、毎回同じ列を試します。`--hypothesis-seed` を渡しても、列は
+  変わりません。class の中身か Hypothesis の版を変えると、列が変わりえます。comment と空行だけの変更では、変わりません。
+- 上の「入力を道具に作らせる test」と同じく、test を書いたときと、操作や性質を変えたときに、`default` の設定で
+  1 回走らせます。`ci` の設定で作る列に無い順は、何度走らせても試されないためです。
+- 落ちた test は、反例の列を縮めるのに時間がかかることがあります。縮める時間の上限は 300 秒です。
+
+上の内容は、Hypothesis 6.170.27 と 6.170.33 の source を読み、小さな test を走らせて確かめたものです。
+
 ## 部品の入力
 
 | 入力 | 既定 | 何を変えるか |
