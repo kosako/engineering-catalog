@@ -140,7 +140,7 @@ test の戦略と書き方、本物に近い条件、静的検査、review、証
 | 観点 | 今ある文書 |
 | --- | --- |
 | refactoring と既存 code の安全な変更 | 一部。指針 testing.writing-tests の[出力を丸ごと保存して比べる test](guidelines/testing.writing-tests.md#出力を丸ごと保存して比べる-test) (今の振る舞いを固める) |
-| 構造の崩れを自動で止める | 一部。指針 design.auth-boundary の[観点](guidelines/design.auth-boundary.md#観点) 3 と 5 (入口や判定を呼ぶ所を code から集め、決めた所だけにあることを test で見る) |
+| 構造の崩れを自動で止める | 一部。指針 design.auth-boundary の[観点](guidelines/design.auth-boundary.md#観点) 3 と 5 (入口ごとの認可の確認漏れと、決めた所以外での判定の呼び出しを test で見る) |
 | 技術的負債とリスクの記録 | 一部。要求の[外すときの記録](requirements/README.md#外すときの記録の置き場) (基準の例外だけ) |
 | 見直しと作り直し | [DP-5](principles.md#dp-5)、[DP-6](principles.md#dp-6)、技術の項目の[選定の記録の形](technologies/README.md#選定の記録の形) (見直すきっかけ) |
 | 非推奨と廃止 | 一部。技術の項目の[推奨度](technologies/README.md#推奨度) (新規非推奨) と、要求の[条件を変えるとき](requirements/README.md#条件を変えるとき) |
@@ -185,4 +185,3 @@ code の大半を AI agent が書くときの、渡す文書、検査、権限�
 | agent の権限と隔離 | まだ無い。agent-tools が持つ |
 | 作業の単位と人の判断 | まだ無い。agent-tools が持つ (運用の決まり) |
 | process の規模に合わせた縮め方 | 一部。技術の項目の[選定の記録の重さ](technologies/README.md#選定の記録の重さ) |
-
