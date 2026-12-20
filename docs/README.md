@@ -12,7 +12,11 @@ engineering-catalog が扱う観点を、分野ごとに並べた索引です。
   要求か指針として書きます。
 - 「まだ無い。agent-tools が持つ」: この repo には無く、今は agent-tools の
   [production レール](https://github.com/kosako/agent-tools/tree/main/shared/skills/personal-production-rail) や運用の
-  決まりが細目を持つ観点です。engineering-catalog でも書くかは、まだ決めていません。
+  決まりが細目を持つ観点です。
+
+分野 3 (実装) と分野 12 (AI agent による開発の進め方) は、置き場で分けます。product の repo に置くもの (agent 向けの
+指示を書く file の形、事前の規約と事後の検査の組み合わせ) は、engineering-catalog が持ちます。agent の動かし方
+(権限と隔離、作業の単位と人の判断) と、code の書き方と review の判定は、agent-tools が持ちます。
 
 前半の 9 分野は、決める、作る、確かめる、届ける、観測する、動かす、保つ、の順に並べました。後半の 3 分野は、
 工程をまたいで現れるので、前半に重ねて読みます。
@@ -180,7 +184,7 @@ code の大半を AI agent が書くときの、渡す文書、検査、権限�
 
 | 観点 | 今ある文書 |
 | --- | --- |
-| agent が読む文書と context | まだ無い。agent-tools が持つ |
+| agent が読む文書と context | まだ無い (repo に置く agent 向けの指示の file の形)。git で追跡しない手元の参照先の note の雛形は、agent-tools が持つ |
 | 事前の規約と事後の検査の組み合わせ | 一部。README の[持つもの](../README.md#持つもの) (考え方、要求、指針、部品、点検の分け方) |
 | agent の権限と隔離 | まだ無い。agent-tools が持つ |
 | 作業の単位と人の判断 | まだ無い。agent-tools が持つ (運用の決まり) |
