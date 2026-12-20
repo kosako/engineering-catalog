@@ -40,7 +40,13 @@ product が自分で選んで入れます。
 product が記録に書いた技術のうち、項目をまだ書いていないものです (決まりは、下の「選んだ結果を、一覧に戻すとき」)。
 項目にすると判定した技術ですが、項目を書くまでは、載っていない技術として扱います。
 
-今は、ありません。
+| ID | 技術の名前 |
+| --- | --- |
+| sqlite | SQLite |
+| telegram-bot-api | Telegram Bot API |
+| launchd-batch | launchd で動かす batch と常駐 |
+| obsidian | Obsidian |
+| pydantic | pydantic |
 
 ## 何を項目にするか
 
