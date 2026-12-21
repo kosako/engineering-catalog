@@ -8,6 +8,8 @@
 
 - engineering-catalog は、技術の選定、品質の基準、共有の CI の部品と template を、複数の個人 product で
   再利用するための repo。目的と持つもの・持たないものは [README.md](README.md) にある。
+- 文の水準は、個人の規模に抑えず、業界や会社にも依らない production の大元に置く。product の性質に合わせた調整
+  (個人で使う product で省く、特定の業界で足す) は、大元と分けて書く。
 - docs では engineering-catalog か Engineering Catalog と書き、「catalog」とだけ略さない。agent-tools の
   catalog (asset の登録の一覧) と混同するため。
 
