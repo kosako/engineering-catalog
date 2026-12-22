@@ -45,7 +45,7 @@ runs:
     - name: Set up uv
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
-        version: "0.12.21"
+        version: "0.13.15"
 
     # ruff、mypy、pytest は、呼ぶ側の uv.lock の版で動く (手元と CI で同じ版になる)。
     - name: Install dependencies
