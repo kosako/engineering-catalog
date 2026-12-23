@@ -16,7 +16,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | data の置き場と形、消し方 | [`data.lifecycle`](guidelines/data.lifecycle.md)。置き場を選ぶなら、[技術の表](technologies/README.md#表)と、`design.boundaries` の[役割の表](guidelines/design.boundaries.md#役割の表) |
 | 替えにくい技術を足す | [技術の表](technologies/README.md)。無ければ [DP-1](principles.md#dp-1) と、`design.boundaries` の[役割の表](guidelines/design.boundaries.md#役割の表) |
 | LLM を呼ぶ機能 | [`llm.product`](guidelines/llm.product.md) |
-| 知らない人が届く入口、鍵 | [`security.product`](guidelines/security.product.md) |
+| 知らない人が送れる入口 (URL、webhook、bot、mail)、鍵 | [`security.product`](guidelines/security.product.md) |
 | 画面、command の使い勝手 | [`product.experience`](guidelines/product.experience.md) |
 | 出し方、動かす場所 | [`ops.running`](guidelines/ops.running.md)。場所を選ぶなら、`design.boundaries` の[役割の表](guidelines/design.boundaries.md#役割の表) |
 | どれでもない | [DP-1](principles.md#dp-1) の問い (後から変えにくいか) だけを当てる |
@@ -68,7 +68,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | B2 `data` | 1 つ前の版の data から上げられ、code と schema の版が合わなければ、書く前に止まるか | test: 前の版の data から上がる。動けない schema では、何も書かずに止まる | [`data.lifecycle`](guidelines/data.lifecycle.md#変える) |
 | C1 `people` | 何を、何のために、いつまで持ち、どこへ送り、どう消すか | 記録: data の種類ごとに、目的、置き場、渡す先、いつ何が消すかを書いた表。test: 期限を過ぎた行が、コピーと索引と派生からも消える | [`data.lifecycle`](guidelines/data.lifecycle.md#消す) |
 | C2 `people` | 漏れたとき、誰に、何を、いつまでに知らせるか | 記録: 知らせる相手、中身、期限と、調べた日 | [`security.product`](guidelines/security.product.md#漏れと脆弱性) |
-| D1 `network` | どの入口を誰が通れるかを、server の側で毎回見ているか | test: 入口ごとに、通してよい人は通り、ほかの人は断られる。data の ID を受ける入口では他人の data の ID を、変更する入口では読むだけの人も渡す | [`security.product`](guidelines/security.product.md#公開する入口)、[`design.auth-boundary`](guidelines/design.auth-boundary.md) |
+| D1 `network` | どの入口を誰が通れるかを、受け取る側で毎回見ているか | test: 入口ごとに、通してよい人は通り、ほかの人の送った物は、断られるか捨てられる。自分以外も使うなら、data の ID を受ける入口では他人の data の ID を、変更する入口では読むだけの人も渡し、断られる | [`security.product`](guidelines/security.product.md#公開する入口)、[`design.auth-boundary`](guidelines/design.auth-boundary.md) |
 | D2 `network` | 守る物、入口、越えられたら困る境目を書いたか | 記録: 4 つの答え、守る物、入口とそこに届く人、境目、書いた日がある 1 枚 | [`security.product`](guidelines/security.product.md#脅威を-1-枚に書く) |
 | E1 `unattended` | 期限までに成功しなかったことを、その仕事が止まっても動く仕組みが知らせるか | 記録: 仕事をわざと止めるか、実際に止まって、知らせが届いた日 | [`ops.running`](guidelines/ops.running.md#気づく) |
 | E2 `unattended` | 二重に起動したときと、途中で止まった後に起こし直したときに、決めたとおりの結果になるか | test: 同じ仕事を 2 つ同時に起こすと、結果が 1 回分になる。process を途中で止めて起こし直すと、手元の結果は 1 回分になる。送ったか分からない操作は、送り直してよいと決めたものだけを送り直し、ほかは「分からない」が残って、送った回数が増えない | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |

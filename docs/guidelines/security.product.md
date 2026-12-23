@@ -21,8 +21,8 @@
    - test: 欠けた項目、余分な項目、大きすぎる入力を渡すと、断る。
 7. 出力は、出す先に合わせて encode する。SQL には、値を parameter で渡す。
    - test: 引用符と tag を含む値を渡すと、そのままの文字として出る。
-8. 知らない人が届く入口では、server が毎回許可を見て、回数に上限を置き、通信を暗号化する。
-   - test: 他人の data の ID では断られる。読むだけの人の変更は断られる。上限を超えると断られる。暗号化しない通信では、data が返らず、変更も起きない。
+8. 知らない人が送れる入口では、受け取る側が毎回許可を見て、回数に上限を置き、通信を暗号化する。
+   - test: 通さない人の送った物は、断られるか捨てられ、data の変更も外への送信も起きない。他人の data の ID では断られる。読むだけの人の変更は断られる。上限を超えると断られる。暗号化しない通信では、data が返らず、変更も起きない。
 9. 脆弱性を見る人と、直すまでの日数を決める。漏れたときに知らせる相手と期限を調べておく。公開するなら連絡先を置く。
    - 記録: 見る人、日数、知らせる相手と中身と期限、調べた日がある。
 10. 依存を足す前に、今あるもので済むか、名前が正しいか、最後の release がいつか、license が使い方に合うかを見る。
@@ -35,6 +35,7 @@
 ## 省く、足す
 
 - 省く: 使う人が自分だけで、手元で動かし、性質 `network` も無いなら、1 は 4 行で済ませる。外から来る文字列と、持っている鍵の 2 つは必ず入れる。
+- 省く: bot の message や mail を取りに行く入口では、8 を「公開する入口」の表の右の列で見る。(判断)
 - 省く: 性質 `network` が無ければ、8 は当てはまらない。性質 `people` も無ければ、9 の知らせる相手は「無い」と書く。
 - 足す: 支払いか健康の情報を持つなら、専門の人に聞く問いを、公開の前に書く。当たる決まりは、答えをもらうまで決めつけない。
 - 足す: 知らない人に account を作らせるなら、[OWASP ASVS 5.0.0](https://asvs.owasp.org/) の Level 1 を、公開の前に 1 回当てる。(判断)
@@ -47,10 +48,10 @@
 何を作るか: 記事を集めて要約し、自分に送る。鍵は 2 つ (送信と LLM)
 何が悪くなりうるか: 記事の中の文字列が command や link として働く。鍵が log に出る
 どうするか: 値は shell を通さず渡す。link は元の記事の URL だけ残す。log は出してよい項目だけにする
-足りるか: 足りる。ほかの人に見せる画面を足したら書き直す (2027-01-10)
+足りるか: 足りる。ほかの人に見せる画面か、指示を受ける bot を足したら書き直す (2027-01-10)
 ```
 
-性質 `network` があるなら、使う人が自分だけでも、守る物、入口とそこに届く人、信頼が変わる境目を足す。境目は、browser と server の間や、一般の人と管理者の間にある。
+性質 `network` があるなら、使う人が自分だけでも、守る物、入口とそこに届く人、信頼が変わる境目を足す。境目は、browser と server の間、chat の service と product の間、一般の人と管理者の間にある。
 境目ごとに、なりすまし、書き換え、「していない」という言い逃れ、漏れ、止められること、権限を超えることを見る。
 見つけたものには、減らす、機能ごとやめる、ほかに任せる、受け入れる、のどれかを必ず選ぶ。1 枚に収まる量でよい。(判断)
 受け入れるなら理由を書く。守りの抜けになる行は、public な repo に置かず手元に残す。(判断)
@@ -96,19 +97,23 @@
 ## 公開する入口
 
 最低で次の 6 つを付ける。認証と認可をどこに置くかは、`design.auth-boundary` が持つ。
+右の列は、ほかの service が受けた物を product が取りに行く入口に使う。相手が product に直にはつながらないので、減る。(判断) webhook で受ける bot は、左の列で見る。
 
-| 付けるもの | 中身 |
-| --- | --- |
-| 許可 | 操作と、対象の data の両方を、request のたびに見る。button を隠すことや、推測しにくい ID を、代わりにしない |
-| session | 期限を server で持つ。login と権限の変更で ID を作り直し、logout で server 側を無効にする。cookie には `Secure`、`HttpOnly`、`SameSite` を付ける |
-| 別の site からの操作 | 読むだけの request で状態を変えない。変える request は、framework の CSRF の守りで断る。`SameSite` だけに頼らない |
-| 回数の上限 | 利用者ごとに置く。1 回ごとに費用がかかる入口では、全体の費用にも上限を置く。login の失敗は、IP だけでなく account でも数える |
-| 通信 | 全部の path を HTTPS にする。証明書の更新を自動にし、期限が近いことを知らせる。DB への接続でも証明書を検査する (見た 1) |
-| webhook の署名 | 本文を読み取る前の、届いたままの形で検査する。合わなければ断る。正しい知らせも 2 回届くことがあるので、出来事の ID を鍵にして 1 回分にする (`design.failure-handling`)。同じ ID の正しい知らせを 2 回渡し、更新と送信が 1 回で済むことを test で見る |
+| 付けるもの | 中身 | 取りに行く入口 (bot、mail) では |
+| --- | --- | --- |
+| 許可 | 操作と、対象の data の両方を、request のたびに見る。button を隠すことや、推測しにくい ID を、代わりにしない | 要る。読んだ物の 1 つずつで、送り主と、操作と、対象の data を見る。許可しない物は、何もせずに捨てる (見た 1) |
+| session | 期限を server で持つ。login と権限の変更で ID を作り直し、logout で server 側を無効にする。cookie には `Secure`、`HttpOnly`、`SameSite` を付ける | 要らない。login が無い |
+| 別の site からの操作 | 読むだけの request で状態を変えない。変える request は、framework の CSRF の守りで断る。`SameSite` だけに頼らない | 要らない。browser から届かない |
+| 回数の上限 | 利用者ごとに置く。1 回ごとに費用がかかる入口では、全体の費用にも上限を置く。login の失敗は、IP だけでなく account でも数える | 要る。通すのが自分だけで、ほかの人の物を LLM や送信の前に捨てるなら、省いてよい |
+| 通信 | 全部の path を HTTPS にする。証明書の更新を自動にし、期限が近いことを知らせる。DB への接続でも証明書を検査する (見た 1) | service への接続を必ず暗号化する。暗号化できないときと、証明書の検査に失敗したときは、つながない。人と service の間は、その service が持つ |
+| webhook の署名 | 本文を読み取る前の、届いたままの形で検査する。合わなければ断る。正しい知らせも 2 回届くことがあるので、出来事の ID を鍵にして 1 回分にする (`design.failure-handling`)。同じ ID の正しい知らせを 2 回渡し、更新と送信が 1 回で済むことを test で見る | 署名は要らない。同じ物を 2 回読んでも 1 回分にすることは、同じ |
+
+bot の送り主は、service が付けた ID で見る。名前と本文は、送る人が書けるためである。(判断)
+mail の差出人は偽れる。差出人が合うことだけを理由に、指示を実行しない。誰の mail でも読むなら、通してよい人は全員と決め、中身は値として扱う。(判断)
 
 session の期限は product が決める。多要素の login なら、放置で 1 時間、全体で 24 時間を超えないところから始める。(判断)
 公開の認証局が出す証明書は、2029-03-15 から最長 47 日になる。手で更新する手順は続かない。
-最初は認証付きで、招いた人だけに開ける。(判断) 誰でも届く入口は、6 つが揃ってから開ける。前段で攻撃を弾く製品 (WAF) は遅らせてよい。(判断) 入れても、上の代わりにはしない。
+最初は認証付きで、招いた人だけに開ける。(判断) 誰でも送れる入口は、表で要るとした物が揃ってから開ける。前段で攻撃を弾く製品 (WAF) は遅らせてよい。(判断) 入れても、上の代わりにはしない。
 
 ## 漏れと脆弱性
 
@@ -165,7 +170,7 @@ code を公開するなら、非公開で知らせられる連絡先を `SECURIT
 - [Threat Modeling Manifesto](https://www.threatmodelingmanifesto.org/)、[OWASP Threat Modeling](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html): 4 つの問い、境目と答えの種類
 - [OWASP Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)、[Twelve-Factor: Config](https://12factor.net/config): 鍵の一覧、分け方、替える順。環境変数は、前者が避け、後者が薦める
 - GitHub の [Removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)、[OpenID Connect](https://docs.github.com/en/actions/concepts/security/openid-connect): 失効が先であること、job ごとの鍵。[OSPS Baseline v2026.08.28](https://baseline.openssf.org/versions/2026-08-28.html): repo に鍵を入れないこと、多要素認証、連絡先、直す基準を書くこと
-- OWASP の [Input Validation](https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html)、[XSS](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)、[SQL Injection](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)、[OS Command](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html)、[File Upload](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)、[SSRF](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html): 入力の検査と、出す先の表
+- OWASP の [Input Validation](https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html)、[XSS](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)、[SQL Injection](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)、[OS Command](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html)、[File Upload](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)、[SSRF](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html): 入力の検査と、出す先の表。[RFC 5321 の 7.1](https://www.rfc-editor.org/rfc/rfc5321#section-7.1): mail の差出人を偽れること
 - OWASP の [Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)、[Session](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)、[CSRF](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)、[Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)、[MFA](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html)、[TLS](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html)、[Webhook](https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html)、[API4:2023](https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/): 公開する入口の表、session の期限、証明書の日付
 - [BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): 直すまでの日数。前の BOD 19-02 と 22-01 は取り消された。[個人情報保護委員会: ガイドライン (通則編)](https://www.ppc.go.jp/personalinfo/legal/guidelines_tsusoku/): 知った時から数えること、分かった分だけで先に届け出ること
 - [Evaluating Open Source Software](https://best.openssf.org/Concise-Guide-for-Evaluating-Open-Source-Software)、[GPL FAQ](https://www.gnu.org/licenses/gpl-faq.html)、[MIT](https://opensource.org/license/mit)、[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)、[REUSE 3.3](https://reuse.software/spec-3.3/)、[choosealicense.com](https://choosealicense.com/no-permission/): 依存を足す前に見ること、license の義務
