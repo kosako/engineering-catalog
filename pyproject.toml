@@ -13,15 +13,8 @@ package = false
 # product に配る規則を、この repo にも当てる。
 [tool.ruff]
 extend = "templates/python-uv/ruff-base.toml"
-# 見本は、部品を当てるときに自分の設定で検査する。ほかは、これらの規則を入れる前からある点検と検査。
-extend-exclude = [
-  "tests/fixtures",
-  "checks",
-  "scripts/check_requirements.py",
-  "scripts/self_check.py",
-  "scripts/tests/test_check_requirements.py",
-  "scripts/tests/test_self_check.py",
-]
+# 見本は、部品を当てるときに自分の設定で検査する。
+extend-exclude = ["tests/fixtures"]
 
 [tool.ruff.lint]
 # 日本語の 1 字は幅 2 で数えられ、説明の文が 50 字で折れる。code の折り返しは整形が見る。
@@ -29,5 +22,4 @@ ignore = ["E501"]
 
 [tool.mypy]
 files = ["actions", "scripts"]
-exclude = ['scripts/(check_requirements|self_check)\.py$', 'scripts/tests/test_(check_requirements|self_check)\.py$']
 disallow_untyped_defs = true

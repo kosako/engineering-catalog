@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""engineering-catalog の文書の検査。Markdown の見出し、link、code block は markdown-it-py で読む。
+"""engineering-catalog の文書の検査。Markdown の見出し、番号付きの項目、link、code block は markdown-it-py で読む。
 
 `uv run --locked -- python -I -B scripts/check_docs.py [root]` で走らせる。所見は 1 件を 1 行で、
 `path:line: [検査] 何が。直し方` の形で出す。
@@ -49,7 +49,6 @@ LAYERS = {
     "copier.yml": 6,
     "pyproject.toml": 6,
     "uv.lock": 6,
-    "checks/": 6,
     "scripts/": 6,
     "tests/": 6,
     ".github/": 6,
@@ -61,7 +60,6 @@ LIMITS = {
     "AGENTS.md": 90,
     "CLAUDE.md": 1,
     "docs/README.md": 200,
-    "checks/ci-evidence/README.md": 110,
     "docs/production-readiness.md": 130,
     "docs/principles.md": 220,
     "docs/requirements/": 45,
@@ -104,6 +102,12 @@ QUESTION = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d+(?![A-Za-z0-9])")
 # 組み合わせの表の「条件」の欄。link か、link の無い ID に、番号を「、」で並べる。
 CELL = re.compile(r"(?:\[(\S+)\]\(\S+\)|(\S+)) の (\d+(?:、\d+)*)")
 PROPERTY = re.compile(r"性質 ((?:`[a-z]+`(?:、| と | か )?)+)|^\| *[A-Z]\d+ (`[a-z]+`) *\|")
+# 「満たす条件」の節の形。見出しのすぐ下に「1. 」の形の list が 1 つ、その後に文。どちらの文も plain で見る。
+CONDITIONS = re.compile(
+    r"ordered_list_open0\."
+    r"(?: list_item_open1\.[1-9]\d*(?: paragraph_open2 plain3)+)+"
+    r"(?: paragraph_open0 plain1)*"
+)
 KIND = re.compile(r"\s+- (?:機械|test|記録|review): \S")
 
 SUFFIXES = "md|ya?ml|json|toml|py|ts|js|db|xml"
@@ -157,6 +161,15 @@ def own_files(line: str) -> list[tuple[str, str, str, str]]:
     return [own for url in urls if (own := own_file(url))]
 
 
+def plain(token: Token) -> bool:
+    """ふつうの字と、行の中の code だけの文か。英数字、かな、漢字のどれかを 1 字は持つ。"""
+    children = token.children or []
+    written = "".join(c.content for c in children)
+    return all(c.type in ("text", "code_inline", "softbreak") for c in children) and bool(
+        re.search(r"[0-9A-Za-zぁ-ゖァ-ヺ一-鿿]", written)
+    )
+
+
 class Page:
     """Markdown の 1 枚を parser で読んだもの。"""
 
@@ -165,16 +178,31 @@ class Page:
         tokens = PARSER.parse(text, env)
         # 「[x]: 先」の形の行。
         self.definitions = [r["map"][0] + 1 for r in env.get("references", {}).values()]
-        blocks = [t.map for t in tokens if t.type in ("fence", "code_block") and t.map]
+        hidden = ("fence", "code_block", "html_block")
+        blocks = [t.map for t in tokens if t.type in hidden and t.map]
         code = {n for start, end in blocks for n in range(start + 1, end + 1)}
-        # 行の番号と文。code block の中は空の行にする。
+        # 行の番号と文。code block と HTML の中は空の行にする。
         self.lines = [(n, "" if n in code else s) for n, s in enumerate(text.splitlines(), 1)]
         # 見出しの行、段、題。引用と箇条書きの中のものは、節の始まりにしない。
         self.headings: list[tuple[int, int, str]] = []
+        # 行の番号と、block の種類、深さ、書いた記号。list の項目は、番号まで。
+        self.blocks = [
+            (t.map[0] + 1, f"{'plain' if plain(t) else t.type}{t.level}{t.markup}{t.info}")
+            for t in tokens
+            if t.map
+        ]
+        # 番号付きの list の項目の、行の番号、項目の番号、文。list の中の list は含めない。
+        self.items = [
+            (item.map[0] + 1, int(item.info), text.content)
+            for item, _, text in zip(tokens, tokens[1:], tokens[2:], strict=False)
+            if item.type == "list_item_open" and item.level == 1 and item.info and item.map
+        ]
         # 画面に出る link の先、図の先、link の外の文。どれも行の番号を持つ。
         self.links: Lines = []
         self.images: Lines = []
         self.words: Lines = []
+        # 段落の頭か、改行のすぐ後から始まる文。
+        self.starts: Lines = []
         # GitHub が見出しに付ける anchor。
         self.anchors: set[str] = set()
         seen: Counter[str] = Counter()
@@ -184,13 +212,13 @@ class Page:
             children = token.children or []
             if before.type == "heading_open":
                 if before.level == 0:
-                    self.headings.append((line, int(before.tag[1:]), token.content))
+                    self.headings.append((line, int(before.tag[1:]), token.content.strip()))
                 title = "".join(c.content for c in children if c.type in ("text", "code_inline"))
                 slug = re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
                 self.anchors.add(f"{slug}-{seen[slug]}" if seen[slug] else slug)
                 seen[slug] += 1
             linked = 0
-            for child in children:
+            for last, child in pairwise([Token("softbreak", "", 0), *children]):
                 line += child.type in ("softbreak", "hardbreak")
                 linked += child.nesting if child.type.startswith("link_") else 0
                 if child.type == "link_open":
@@ -199,6 +227,8 @@ class Page:
                     self.images.append((line, str(child.attrGet("src"))))
                 elif child.type == "text" and not linked:
                     self.words.append((line, child.content))
+                if child.type == "text" and last.type in ("softbreak", "hardbreak"):
+                    self.starts.append((line, child.content))
 
 
 def rows(lines: Lines) -> Iterator[tuple[int, dict[str, str]]]:
@@ -218,12 +248,6 @@ def rows(lines: Lines) -> Iterator[tuple[int, dict[str, str]]]:
             yield n, dict(zip(header, cells, strict=False))
 
 
-def numbered(lines: Lines) -> list[tuple[int, int, str]]:
-    """番号付きの項目の、行の番号、項目の番号、文。"""
-    item = re.compile(r" {0,3}(\d+)[.)] +(.*)")
-    return [(n, int(m[1]), m[2]) for n, line in lines if (m := item.match(line))]
-
-
 class Docs:
     """path から中身を引ける file の一式と、文書どうしが参照しあう名前。"""
 
@@ -236,9 +260,7 @@ class Docs:
         self.guidelines = self._named("docs/guidelines/")
         self.ids = self.requirements | self.guidelines
         self.stacks = self._named("docs/bundles/")
-        self.conditions = {
-            i: numbered(self.section(f, "満たす条件")) for i, f in self.requirements.items()
-        }
+        self.conditions = {i: self.numbered(f, "満たす条件") for i, f in self.requirements.items()}
         self.numbers = {i: {got for _, got, _ in items} for i, items in self.conditions.items()}
         # 問いの表の行と、そのうち形の合う番号。
         self.questions = [r for r in rows(self.section(ENTRY, "問い")) if "番号" in r[1]]
@@ -269,6 +291,11 @@ class Docs:
                 end = next((n for n, other, _ in headings[i + 1 :] if other <= level), sys.maxsize)
                 return [(n, line) for n, line in self.prose(path) if start <= n < end]
         return []
+
+    def numbered(self, path: str, title: str) -> list[tuple[int, int, str]]:
+        """見出し title の節にある、番号付きの項目の、行の番号、項目の番号、文。"""
+        lines = {n for n, _ in self.section(path, title)}
+        return [item for item in self.pages[path].items if item[0] in lines]
 
     def resolve(self, path: str, targets: Lines) -> Iterator[tuple[int, str, str, str]]:
         """この repo を指す link の、行、書いてある文字、指す path、見出し。URL は main を指すものだけ。"""
@@ -371,13 +398,28 @@ def check_numbers(docs: Docs) -> Found:
     """「満たす条件」と「守ること」の番号が、1 から欠けずに並ぶ。問いの番号は重ならず、上限を超えない。"""
     groups = ((docs.requirements, "満たす条件"), (docs.guidelines, "守ること"))
     for f, title in ((f, title) for group, title in groups for f in group.values()):
-        items = numbered(docs.section(f, title))
+        items = docs.numbered(f, title)
         if not items:
             yield f, 1, f"節「{title}」に番号付きの項目が無い。「1. 」の形で書く"
         for want, (n, got, _) in enumerate(items, 1):
             if got != want:
                 yield f, n, f"「{title}」の {want} 番目が {got} になっている。1 から順に振る"
                 break
+        lines = {n for n, _ in docs.section(f, title)}
+        for n, start in docs.pages[f].starts:
+            if n in lines and re.match(r"\s*\d+ ?[.)．）](?!\d)", start):
+                yield f, n, "番号で始まる行が、前の文の続きになっている。行の頭の空白を消す"
+    for f in docs.requirements.values():
+        page, title = docs.pages[f], "満たす条件"
+        lines = {n for n, _ in docs.section(f, title)[1:]}
+        shape = " ".join(kind for n, kind in page.blocks if n in lines)
+        once = [level for _, level, name in page.headings if name == title] == [2]
+        if not (once and CONDITIONS.fullmatch(shape)):
+            yield (
+                f,
+                1,
+                f"「{title}」が、1 つだけの「1. 」の形の list と、その後の文でない。その形に直す",
+            )
     seen: set[str] = set()
     for count, ((n, _), i) in enumerate(zip(docs.questions, docs.asked, strict=True), 1):
         if not i:
@@ -492,7 +534,7 @@ def check_shape(docs: Docs) -> Found:
             if not any(re.match(field + value, line) for _, line in head):
                 yield f, 1, f"頭の {GUIDE_HEAD} 行に、決まった形の「{field}」が無い。題の下に書く"
         rules = [(n, line) for n, line in docs.section(f, "守ること") if line.strip()]
-        items = numbered(rules)
+        items = docs.numbered(f, "守ること")
         if rules and rules[-1][0] > GUIDE_HEAD:
             yield f, rules[-1][0], f"「守ること」が {GUIDE_HEAD} 行目までに終わらない。例は下へ移す"
         if len(items) > GUIDE_ITEMS:
