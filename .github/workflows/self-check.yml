@@ -27,7 +27,9 @@ jobs:
         with:
           # 後の step は repo の script を走らせるので、token を .git/config に残さない。
           persist-credentials: false
-      # uv の版は、部品の中の固定と揃える。
+          # 前の版からの更新の test が、tag の版の template を読む。
+          fetch-depth: 0
+      # uv の版は、部品の中の固定と揃える (scripts/tests/test_promises.py が見る)。
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -39,63 +41,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/check.sh
 
-  # template python-uv と部品 actions/python-uv-ci を、見本の Python の project に当てて確かめる (#6、#7)。
-  # job の key が check の名前になる。
+  # 部品を、見本の project に GitHub の上で当てる。壊した見本が止まる step は、scripts/tests/test_python_uv_ci.py が見る。
   python-uv-ci:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # engineering-catalog は catalog/ に置き、見本を workspace の root に写す。部品の step は workspace の root で
-      # 動くため。見本の設定で、ruff と pytest は catalog/ を見ない。
+      # 部品の step は workspace の root で動くので、engineering-catalog は catalog/ に置き、見本を root に写す。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: catalog
           persist-credentials: false
-      - name: Place the fixture
-        run: cp -R catalog/tests/fixtures/python-uv/. .
-      # template を当てるための uv。版は部品の中の固定と揃える。
-      - name: Set up uv for Copier
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.13.15"
-      # product に当てるときと同じく、Copier の版を固定し、--trust なしで当てる。この run の commit (HEAD) から描く。
-      - name: Apply the template
-        run: uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults --overwrite catalog . < /dev/null
-      # template が置いた file を YAML として読み、要求の条件に当たる値を確かめる (文字列の検索では見ない)。
-      # 見本の pyproject.toml を使わないよう --no-project で動かし、PyYAML の版を固定する。既定の答えでは、整形の検査も型の
-      # 検査も走らせる (format_check と type_check が true) ことを確かめる。
-      - name: Check the rendered files
+      - name: Place the fixture with an untyped function
         run: |
-          head="$(git -C catalog rev-parse HEAD)"
-          uv run --no-project --with pyyaml==6.0.2 -- python catalog/scripts/check_rendered_python_uv.py . "$head" true true
-      # 検査を見送る答え (片方だけ、両方) でも描き、部品の step に入力が入った形と、目印の行を確かめる。見本とは別の
-      # directory (rendered-<format_check>-<type_check>) に描く。
-      - name: Check the rendered files with the checks deferred
-        run: |
-          head="$(git -C catalog rev-parse HEAD)"
-          for answers in "false true" "true false" "false false"; do
-            read -r format type <<< "$answers"
-            deferred="$RUNNER_TEMP/rendered-$format-$type"
-            uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults \
-              --data "format_check=$format" --data "type_check=$type" catalog "$deferred" < /dev/null
-            uv run --no-project --with pyyaml==6.0.2 -- \
-              python catalog/scripts/check_rendered_python_uv.py "$deferred" "$head" "$format" "$type"
-          done
-      # template が描いた ci.yml と dependabot.yml の pin と書き方も、zizmor で見る (#4。版は job self-check と揃える)。
-      # 部品の pin の行は、この run の commit から描くので所見になる。外す監査と理由は、渡す設定の file にある。
-      - name: Audit the rendered files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          uvx --from zizmor==1.33.1 zizmor --min-severity medium --format plain
-          --config catalog/tests/fixtures/zizmor/rendered.zizmor.yml
-          .github/workflows/ci.yml .github/dependabot.yml
-          "$RUNNER_TEMP/rendered-false-true/.github/workflows/ci.yml"
-          "$RUNNER_TEMP/rendered-true-false/.github/workflows/ci.yml"
-          "$RUNNER_TEMP/rendered-false-false/.github/workflows/ci.yml"
-      # 壊した見本が止まる step は、scripts/tests/test_python_uv_ci.py が見る。ここでは、GitHub の上でも止まることだけを見る。
-      - name: Replace the sample with an untyped function
-        run: |
+          cp -R catalog/tests/fixtures/python-uv/. catalog/templates/python-uv/ruff-base.toml .
           printf '"""見本。"""\n\n\ndef add(a, b):\n    """型を書いていない。"""\n    return a + b\n' > sample.py
       # 既定の入力で検査が走り、job が落ちることを見る。pytest の前で止まるので、artifact は下の呼び出しとぶつからない。
       - name: Reject the untyped function

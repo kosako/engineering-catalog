@@ -40,10 +40,21 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-# 条件の番号の読み方は、要求の文書の形の確かめ (check_requirements) と同じものを使う。YAML は true と false だけを
-# 真偽値と読む (template の出力の確かめと同じ)。
+# 条件の番号の読み方は、要求の文書の形の確かめ (check_requirements) と同じものを使う。
 import check_requirements  # noqa: E402
-from check_rendered_python_uv import _Loader as TemplateYamlLoader  # noqa: E402
+
+
+class TemplateYamlLoader(yaml.SafeLoader):
+    """YAML 1.2 と同じく、true と false だけを真偽値と読む loader。key の on を真偽値と読まない。"""
+
+
+TemplateYamlLoader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:bool"]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+TemplateYamlLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
+)
 
 CATALOG_REPO = "kosako/engineering-catalog"
 COMPONENT = "kosako/engineering-catalog/actions/python-uv-ci@"
