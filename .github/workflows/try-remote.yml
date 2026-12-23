@@ -1,0 +1,22 @@
+# 一時の確認。別の repo からの呼び方と同じ形で部品を呼び、次の commit で消す。
+name: try-remote
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  try-node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalog
+          persist-credentials: false
+      - name: Keep only the fixture
+        run: |
+          cp -R catalog/tests/fixtures/node-npm/. .
+          rm -rf catalog
+      - uses: kosako/engineering-catalog/actions/node-npm-ci@4fecc0534270e6db7e90720df1471e9cd45d999b
