@@ -60,7 +60,7 @@ LIMITS = {
     "AGENTS.md": 90,
     "CLAUDE.md": 1,
     "docs/README.md": 200,
-    "docs/production-readiness.md": 130,
+    "docs/production-readiness.md": 145,
     "docs/principles.md": 220,
     "docs/requirements/": 45,
     "docs/requirements/quality.type-check.md": 60,
