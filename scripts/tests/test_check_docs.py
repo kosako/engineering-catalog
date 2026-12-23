@@ -361,7 +361,12 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(found, [(BUNDLE, 1, "網羅"), (REQUIREMENT, 1, "網羅")])
 
     def test_number_swallowed_by_the_line_above(self) -> None:
-        for item in ("   5. 新しい条件", "5.新しい条件", "５． 新しい条件", "5 ) 新しい条件"):
+        for item in (
+            "   5. 新しい条件",
+            "5.新しい条件",
+            "\u3000５． 新しい条件",
+            "5\\. 新しい条件",
+        ):
             with self.subTest(item=item):
                 found = self.swap(REQUIREMENT, "4. 整形\n", f"4. 整形\n{item}\n")
                 self.assertEqual(found, [(REQUIREMENT, 9, "番号")])
@@ -377,7 +382,15 @@ class CheckTest(unittest.TestCase):
             ("1. lint\n", "### 小見出し\n\n1. lint\n"),
             ("2. 同じ版\n", "2.\n"),
             ("2. 同じ版\n", "2. <!-- 同じ版 -->\n"),
-            ("2. 同じ版\n", "2. **<!-- 同じ版 -->**\n"),
+            ("2. 同じ版\n", "2. &#8203;\n"),
+            ("2. 同じ版\n", "2. \u3164、ー\n"),
+            ("2. 同じ版\n", "2. ![同じ版](x.png)\n"),
+            ("2. 同じ版\n", "02. 同じ版\n"),
+            (last, "4. 整形 <ol start=5><li>新しい条件</li></ol>\n"),
+            (last, f"{last}\n説明 <ol start=5><li>新しい条件</li></ol>\n"),
+            (last, f"{last}\n ## 満たす条件\n\n5. 新しい条件\n"),
+            (last, f"{last}\n> 5. 新しい条件\n"),
+            (last, f"{last}\n```\n5. 新しい条件\n```\n"),
             (last, f"\n説明\n\n{last}"),
             (last, f"{last}\n   5. 新しい条件\n"),
             (last, f"{last}   - 新しい条件\n"),

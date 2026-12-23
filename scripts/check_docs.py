@@ -102,9 +102,11 @@ QUESTION = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d+(?![A-Za-z0-9])")
 # 組み合わせの表の「条件」の欄。link か、link の無い ID に、番号を「、」で並べる。
 CELL = re.compile(r"(?:\[(\S+)\]\(\S+\)|(\S+)) の (\d+(?:、\d+)*)")
 PROPERTY = re.compile(r"性質 ((?:`[a-z]+`(?:、| と | か )?)+)|^\| *[A-Z]\d+ (`[a-z]+`) *\|")
-# 「満たす条件」の節の形。見出しのすぐ下に番号付きの list が 1 つ、その後に文。どれも、画面に出る字を持つ。
+# 「満たす条件」の節の形。見出しのすぐ下に「1. 」の形の list が 1 つ、その後に文。どちらの文も plain で見る。
 CONDITIONS = re.compile(
-    r"ordered_list_open0(?: list_item_open1(?: paragraph_open2 text3)+)+(?: paragraph_open0 text1)*"
+    r"ordered_list_open0\."
+    r"(?: list_item_open1\.[1-9]\d*(?: paragraph_open2 plain3)+)+"
+    r"(?: paragraph_open0 plain1)*"
 )
 KIND = re.compile(r"\s+- (?:機械|test|記録|review): \S")
 
@@ -159,10 +161,13 @@ def own_files(line: str) -> list[tuple[str, str, str, str]]:
     return [own for url in urls if (own := own_file(url))]
 
 
-def shown(token: Token) -> bool:
-    """画面に出る字を持つ文か。"""
-    kinds = ("text", "code_inline")
-    return any(c.type in kinds and c.content.strip() for c in token.children or [])
+def plain(token: Token) -> bool:
+    """ふつうの字と、行の中の code だけの文か。英数字、かな、漢字のどれかを 1 字は持つ。"""
+    children = token.children or []
+    written = "".join(c.content for c in children)
+    return all(c.type in ("text", "code_inline", "softbreak") for c in children) and bool(
+        re.search(r"[0-9A-Za-zぁ-ゖァ-ヺ一-鿿]", written)
+    )
 
 
 class Page:
@@ -180,9 +185,11 @@ class Page:
         self.lines = [(n, "" if n in code else s) for n, s in enumerate(text.splitlines(), 1)]
         # 見出しの行、段、題。引用と箇条書きの中のものは、節の始まりにしない。
         self.headings: list[tuple[int, int, str]] = []
-        # 行の番号と、block の種類と深さ。画面に出る字のある文は text、無い文は inline になる。
+        # 行の番号と、block の種類、深さ、書いた記号。list の項目は、番号まで。
         self.blocks = [
-            (t.map[0] + 1, f"{'text' if shown(t) else t.type}{t.level}") for t in tokens if t.map
+            (t.map[0] + 1, f"{'plain' if plain(t) else t.type}{t.level}{t.markup}{t.info}")
+            for t in tokens
+            if t.map
         ]
         # 番号付きの list の項目の、行の番号、項目の番号、文。list の中の list は含めない。
         self.items = [
@@ -396,17 +403,18 @@ def check_numbers(docs: Docs) -> Found:
                 break
         lines = {n for n, _ in docs.section(f, title)}
         for n, words in docs.pages[f].words:
-            if n in lines and re.match(r"\d+ ?[.)．）](?!\d)", words):
+            if n in lines and re.match(r"\s*\d+ ?[.)．）](?!\d)", words):
                 yield f, n, "番号で始まる行が、前の文の続きになっている。行の頭の空白を消す"
     for f in docs.requirements.values():
-        lines = {n for n, _ in docs.section(f, "満たす条件")[1:]}
-        if not CONDITIONS.fullmatch(
-            " ".join(kind for n, kind in docs.pages[f].blocks if n in lines)
-        ):
+        page, title = docs.pages[f], "満たす条件"
+        lines = {n for n, _ in docs.section(f, title)[1:]}
+        shape = " ".join(kind for n, kind in page.blocks if n in lines)
+        once = [name for _, _, name in page.headings].count(title) == 1
+        if not (once and CONDITIONS.fullmatch(shape)):
             yield (
                 f,
                 1,
-                "「満たす条件」が、番号付きの list 1 つと、その後の文だけでない。その形に直す",
+                f"「{title}」が、1 つだけの「1. 」の形の list と、その後の文でない。その形に直す",
             )
     seen: set[str] = set()
     for count, ((n, _), i) in enumerate(zip(docs.questions, docs.asked, strict=True), 1):
