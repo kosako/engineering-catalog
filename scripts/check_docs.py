@@ -201,6 +201,8 @@ class Page:
         self.links: Lines = []
         self.images: Lines = []
         self.words: Lines = []
+        # 段落の頭か、改行のすぐ後から始まる文。
+        self.starts: Lines = []
         # GitHub が見出しに付ける anchor。
         self.anchors: set[str] = set()
         seen: Counter[str] = Counter()
@@ -210,13 +212,13 @@ class Page:
             children = token.children or []
             if before.type == "heading_open":
                 if before.level == 0:
-                    self.headings.append((line, int(before.tag[1:]), token.content))
+                    self.headings.append((line, int(before.tag[1:]), token.content.strip()))
                 title = "".join(c.content for c in children if c.type in ("text", "code_inline"))
                 slug = re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
                 self.anchors.add(f"{slug}-{seen[slug]}" if seen[slug] else slug)
                 seen[slug] += 1
             linked = 0
-            for child in children:
+            for last, child in pairwise([Token("softbreak", "", 0), *children]):
                 line += child.type in ("softbreak", "hardbreak")
                 linked += child.nesting if child.type.startswith("link_") else 0
                 if child.type == "link_open":
@@ -225,6 +227,8 @@ class Page:
                     self.images.append((line, str(child.attrGet("src"))))
                 elif child.type == "text" and not linked:
                     self.words.append((line, child.content))
+                if child.type == "text" and last.type in ("softbreak", "hardbreak"):
+                    self.starts.append((line, child.content))
 
 
 def rows(lines: Lines) -> Iterator[tuple[int, dict[str, str]]]:
@@ -402,14 +406,14 @@ def check_numbers(docs: Docs) -> Found:
                 yield f, n, f"「{title}」の {want} 番目が {got} になっている。1 から順に振る"
                 break
         lines = {n for n, _ in docs.section(f, title)}
-        for n, words in docs.pages[f].words:
-            if n in lines and re.match(r"\s*\d+ ?[.)．）](?!\d)", words):
+        for n, start in docs.pages[f].starts:
+            if n in lines and re.match(r"\s*\d+ ?[.)．）](?!\d)", start):
                 yield f, n, "番号で始まる行が、前の文の続きになっている。行の頭の空白を消す"
     for f in docs.requirements.values():
         page, title = docs.pages[f], "満たす条件"
         lines = {n for n, _ in docs.section(f, title)[1:]}
         shape = " ".join(kind for n, kind in page.blocks if n in lines)
-        once = [name for _, _, name in page.headings].count(title) == 1
+        once = [level for _, level, name in page.headings if name == title] == [2]
         if not (once and CONDITIONS.fullmatch(shape)):
             yield (
                 f,

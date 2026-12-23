@@ -370,7 +370,12 @@ class CheckTest(unittest.TestCase):
             with self.subTest(item=item):
                 found = self.swap(REQUIREMENT, "4. 整形\n", f"4. 整形\n{item}\n")
                 self.assertEqual(found, [(REQUIREMENT, 9, "番号")])
-        self.assertEqual(self.swap(REQUIREMENT, "4. 整形\n", "4. 整形\n3.5 倍まで\n"), [])
+        for text in (
+            "4. 整形\n3.5 倍まで\n",
+            "4. 整形 (例 `--limit` 5)。\n続き `a`\n`b` 6. まで\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.swap(REQUIREMENT, "4. 整形\n", text), [])
         found = self.swap(GUIDE, "## 守ること\n\n", "## 守ること\n\n前置き\n9. 決まり\n\n")
         self.assertEqual([check for _, _, check in found], ["番号"])
 
@@ -380,6 +385,7 @@ class CheckTest(unittest.TestCase):
         for old, new in (
             ("1. lint\n", "前置き\n\n1. lint\n"),
             ("1. lint\n", "### 小見出し\n\n1. lint\n"),
+            ("## 満たす条件\n", "### 満たす条件\n"),
             ("2. 同じ版\n", "2.\n"),
             ("2. 同じ版\n", "2. <!-- 同じ版 -->\n"),
             ("2. 同じ版\n", "2. &#8203;\n"),
@@ -388,7 +394,7 @@ class CheckTest(unittest.TestCase):
             ("2. 同じ版\n", "02. 同じ版\n"),
             (last, "4. 整形 <ol start=5><li>新しい条件</li></ol>\n"),
             (last, f"{last}\n説明 <ol start=5><li>新しい条件</li></ol>\n"),
-            (last, f"{last}\n ## 満たす条件\n\n5. 新しい条件\n"),
+            (last, f"{last}\n ## 満たす条件\u3000\n\n5. 新しい条件\n"),
             (last, f"{last}\n> 5. 新しい条件\n"),
             (last, f"{last}\n```\n5. 新しい条件\n```\n"),
             (last, f"\n説明\n\n{last}"),
