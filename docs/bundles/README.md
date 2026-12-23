@@ -8,6 +8,7 @@
 | 組み合わせ | 選ぶとき |
 | --- | --- |
 | [python-uv](python-uv.md) | root に `pyproject.toml` がある、または Python で始める |
+| [node-npm](node-npm.md) | root に `package.json` がある、または TypeScript か JavaScript で始める |
 
 どちらの言語にするかは、[技術の表](../technologies/README.md#表) で決める。1 つの repo に 2 つの組み合わせを当てる形には、まだ対応していない。
 

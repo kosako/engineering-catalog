@@ -7,6 +7,9 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# Node.js
+node_modules/
+
 # local tool settings
 .claude/settings.local.json
 # 各 repo の root に置く、user が持つ参照先の note (agent は書かない)。
