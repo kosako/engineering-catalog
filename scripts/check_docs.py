@@ -144,8 +144,14 @@ def own_file(url: str) -> tuple[str, str, str, str] | None:
 
 
 def own_files(line: str) -> list[tuple[str, str, str, str]]:
-    """文の中の、この repo の file を指す URL を own_file で読む。終わりの強調と句読点は除く。"""
-    urls = (m[0].rstrip("_*.,:;") for m in URL.finditer(line))
+    """文の中の、この repo の file を指す URL を own_file で読む。
+
+    <> で囲んだ URL は書いてあるまま、ほかは終わりの強調と句読点を除いて読む。
+    """
+    urls = (
+        m[0] if line[: m.start()].endswith("<") else m[0].rstrip("_*.,:;")
+        for m in URL.finditer(line)
+    )
     return [own for url in urls if (own := own_file(url))]
 
 
@@ -155,9 +161,8 @@ class Page:
     def __init__(self, text: str) -> None:
         env: dict[str, Any] = {}
         tokens = PARSER.parse(text, env)
-        # 参照形式の link の先を定義した行。注 ([^1]:) は除く。
-        references = env.get("references", {}).items()
-        self.definitions = [r["map"][0] + 1 for name, r in references if name[0] != "^"]
+        # 「[x]: 先」の形の行。参照形式の link の先と、脚注。
+        self.definitions = [r["map"][0] + 1 for r in env.get("references", {}).values()]
         blocks = [t.map for t in tokens if t.type in ("fence", "code_block") and t.map]
         code = {n for start, end in blocks for n in range(start + 1, end + 1)}
         # 行の番号と文。code block の中は空の行にする。
@@ -340,12 +345,12 @@ def check_direction(docs: Docs) -> Found:
 def check_links(docs: Docs) -> Found:
     """相対の link と、この repo の main を指す URL の先に、file と見出しがある。画面に出るものだけを見る。
 
-    link は `[x](先)` の形だけを使う。先を分けて書くと、行だけを読むほかの検査が、指す文書を読めないため。
+    link は `[x](先)` の形だけを使い、脚注は使わない。先を分けて書くと、行だけを読むほかの検査が、指す文書を読めないため。
     """
     for f, text in docs.files.items():
         page = docs.pages.get(f)
         for n in page.definitions if page else []:
-            yield f, n, "link の先を `[x]: 先` の形で分けて書いている。`[x](先)` の形に直す"
+            yield f, n, "`[x]: 先` の形で書いている。link は `[x](先)` に、脚注は文の中に直す"
         found = list(docs.resolve(f, [*page.links, *page.images])) if page else []
         for n, line in page.words if page else enumerate(text.splitlines(), 1):
             own = own_files(line)

@@ -281,6 +281,8 @@ class CheckTest(unittest.TestCase):
         path = "actions/python-uv-ci/action.yml"
         self.assertEqual(self.add(path, f"# {url}#要求をどう満たすか"), [])
         self.assertEqual(self.add(path, f"# {url}#古い見出し"), [(path, 1, "link")])
+        self.assertEqual(self.add(path, f"# <{url}>、{url}。"), [])
+        self.assertEqual(self.add(path, f"# <{url}_>"), [(path, 1, "link")])
 
     def test_good_links(self) -> None:
         own = "https://github.com/kosako/engineering-catalog/blob/" + "main/"
@@ -302,7 +304,6 @@ class CheckTest(unittest.TestCase):
             "> ```md\n> [x]: none.md\n> ```",
             "- ```md\n  [x](none.md)\n  ```\n\n[x](principles.md)",
             "`[x]: 先` と [x](principles.md): 説明",
-            "[^1]: 注",
             "`[題名](URL)`",
         ):
             with self.subTest(text=text):
@@ -314,10 +315,11 @@ class CheckTest(unittest.TestCase):
             "> [a]: none.md",
             "- 1. [a]: <principles.md>",
             "[`a`]: principles.md",
+            "[^1]: 注",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [(INDEX, 1, "link")])
-        for text in ("``[a]: none.md``", "```\n[a]: none.md\n```", "[^1]: 注"):
+        for text in ("``[a]: none.md``", "```\n[a]: none.md\n```"):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [])
 
