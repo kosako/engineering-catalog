@@ -355,16 +355,42 @@ class CheckTest(unittest.TestCase):
         self.assertIn((REQUIREMENT, 6, "番号"), self.swap(REQUIREMENT, "2. 同じ版", "1. 同じ版"))
 
     def test_indented_condition_counts(self) -> None:
-        for item in (" 5. 新しい条件", "\n5) 新しい条件"):
+        for item in (" 5. 新しい条件", "\n5. 新しい条件"):
             with self.subTest(item=item):
                 found = self.swap(REQUIREMENT, "4. 整形\n", f"4. 整形\n{item}\n")
                 self.assertEqual(found, [(BUNDLE, 1, "網羅"), (REQUIREMENT, 1, "網羅")])
 
     def test_number_swallowed_by_the_line_above(self) -> None:
-        found = self.swap(REQUIREMENT, "4. 整形\n", "4. 整形\n   5. 新しい条件\n")
-        self.assertEqual(found, [(REQUIREMENT, 9, "番号")])
+        for item in ("   5. 新しい条件", "5.新しい条件", "５． 新しい条件", "5 ) 新しい条件"):
+            with self.subTest(item=item):
+                found = self.swap(REQUIREMENT, "4. 整形\n", f"4. 整形\n{item}\n")
+                self.assertEqual(found, [(REQUIREMENT, 9, "番号")])
+        self.assertEqual(self.swap(REQUIREMENT, "4. 整形\n", "4. 整形\n3.5 倍まで\n"), [])
         found = self.swap(GUIDE, "## 守ること\n\n", "## 守ること\n\n前置き\n9. 決まり\n\n")
         self.assertEqual([check for _, _, check in found], ["番号"])
+
+    def test_conditions_are_one_plain_list(self) -> None:
+        """許す形は 1 つだけで、ほかは全部所見になる。"""
+        last = "4. 整形\n"
+        for old, new in (
+            ("1. lint\n", "前置き\n\n1. lint\n"),
+            ("1. lint\n", "### 小見出し\n\n1. lint\n"),
+            ("2. 同じ版\n", "2.\n"),
+            ("2. 同じ版\n", "2. <!-- 同じ版 -->\n"),
+            ("2. 同じ版\n", "2. **<!-- 同じ版 -->**\n"),
+            (last, f"\n説明\n\n{last}"),
+            (last, f"{last}\n   5. 新しい条件\n"),
+            (last, f"{last}   - 新しい条件\n"),
+            (last, f"{last}\n5) 新しい条件\n"),
+            (last, f"{last}\n- 新しい条件\n"),
+            (last, f"{last}\n<ol start=5><li>新しい条件</li></ol>\n"),
+            (last, f"{last}\n| 5 | 新しい条件 |\n| --- | --- |\n"),
+        ):
+            with self.subTest(new=new):
+                self.assertIn((REQUIREMENT, 1, "番号"), self.swap(REQUIREMENT, old, new))
+        for new in (f"{last}\n   続きの説明\n", f"{last}\n`code` の説明\n\n次の説明\n"):
+            with self.subTest(new=new):
+                self.assertEqual(self.swap(REQUIREMENT, last, new), [])
 
     def test_condition_not_on_the_screen_does_not_count(self) -> None:
         """画面に出ない 2 番目の条件は、番号の持ち主にも、表と照らす相手にもならない。"""
