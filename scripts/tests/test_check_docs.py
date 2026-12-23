@@ -166,6 +166,8 @@ class CheckTest(unittest.TestCase):
             (PRINCIPLES, "`requirements/` を見る"),
             (PRINCIPLES, "`production-readiness.md` を見る"),
             (PRINCIPLES, "`../README.md` を見る"),
+            (PRINCIPLES, "`[目次](../README.md)` と書く"),
+            ("actions/python-uv-ci/action.yml", "# [目次](../../docs/README.md)"),
             (GUIDE, "../../scripts/check.sh で見る"),
             (GUIDE, f"[目次]({url})"),
             (GUIDE, "copier.yml を直す"),
@@ -305,6 +307,8 @@ class CheckTest(unittest.TestCase):
             "`design.none` を開く",
             "DP-2 を見る",
             "DP-1O を見る",
+            "DP-９９ を見る",
+            "DP-1９ を見る",
             "性質 `data`、`none` のとき",
             "| J1 `none` | 問い |",
         ):
@@ -327,6 +331,7 @@ class CheckTest(unittest.TestCase):
             "`package.json` の 10 行目。`package.json` の 9。条件 9 を足す。",
             "`design.boundaries` の 2 を守る。`quality.yml` の 9。",
             "`quality.lint-format` の 1 と 7 日。",
+            "_DP-1_、__DP-1__、**DP-1**、DP-1を見る。",
             "DP-1 と `DP-n`。`design.yml`、`quality.lint-format`",
             "性質 `data` のとき",
         ):
@@ -417,7 +422,7 @@ class CheckTest(unittest.TestCase):
     def test_guideline_shape(self) -> None:
         self.assertEqual(self.swap(GUIDE, "- 開くとき: 性質 `data`\n", ""), [(GUIDE, 1, "形")])
         self.assertEqual(self.swap(GUIDE, "- 考え方: DP-1\n", ""), [(GUIDE, 1, "形")])
-        for value in ("", "DP-1O", "DP-1 と DP-1", "DP-1、"):
+        for value in ("", "DP-1O", "DP-９９", "DP-1９", "DP-１", "DP-1 と DP-1", "DP-1、"):
             with self.subTest(value=value):
                 found = self.swap(GUIDE, "- 考え方: DP-1", f"- 考え方: {value}")
                 self.assertIn((GUIDE, 1, "形"), found)
