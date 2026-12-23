@@ -22,9 +22,11 @@ check() {
   "$@" || failed+=("$name")
 }
 
-audit() {
-  ${token:+env "GH_TOKEN=$token"} "${run[@]}" zizmor --min-severity medium --format plain "$@"
-}
+# token を引数に書くと process の一覧に出るので、監査の間だけの環境変数にする。
+audit() (
+  if [ -n "$token" ]; then export GH_TOKEN=$token; fi
+  "${run[@]}" zizmor --min-severity medium --format plain "$@"
+)
 
 # template が描いた file も監査する。部品の pin は描いた commit を指し、版の comment が tag にならないので、
 # その行だけを local の呼び出しに替える。

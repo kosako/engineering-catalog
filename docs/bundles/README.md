@@ -23,7 +23,7 @@
 1. 名前は `<言語か実行環境>-<依存を入れる道具>`。文書、部品 (`<名前>-ci`)、template、見本が同じ名前を使う。
 2. 検査を見送る入力は `lint-check`、`format-check`、`type-check` の 3 つの名前だけを使い、要るものだけを持つ。値は `true` か `false`、既定は `true`。test は見送れない。
 3. 部品は job `test` から呼ぶ。この名前が、必須の check の名前になる。
-4. test の結果は JUnit XML で残す。test 1 件が `testcase` の要素 1 つになる。artifact の名前は `<部品の名前>-junit-<job の名前>`、期間は 14 日。失敗した run でも残す。
+4. test の結果は JUnit XML で残す。走った test の数を、`actions/check_junit.py` が数えられる形にする。artifact の名前は `<部品の名前>-junit-<job の名前>`、期間は 14 日。失敗した run でも残す。
 5. 検査が 1 つでも落ちれば、0 以外で終わる。走った test が 0 件でも、全部 skip でも落ちる。
 6. 部品が版を決めるのは、依存を入れる道具だけ。lint、整形、型、test の道具の版は、product の lock が決める。言語の版は、product の file に 1 つだけ書く。lock と一緒に repo に置き、手元と CI が同じ file を読む。
 7. 組み合わせの表と、下の表を合わせると、要求の条件が全部 1 回ずつ出る。
@@ -71,6 +71,14 @@ Go や Swift など、組み合わせの無い stack は、次の 4 つから始
 
 組み合わせができたら、job の中身を部品を呼ぶ 1 行に替える。名前と結果の形が同じなので、必須の check の設定は変わらない。
 
+## 別の template を使っている repo
+
+Copier は、当てた template の記録を `.copier-answers.yml` に持つ。別の template のものが既にある repo では、組み合わせの文書の手順は止まる。
+そのまま当てると記録が置き換わり、前の template の更新ができなくなるためである。
+
+記録の file を分ける。組み合わせの文書の `copier copy` と、後の `copier update` の両方に
+`--answers-file .copier-answers.engineering-catalog.yml` を付け、`copier copy` の前の `test ! -e` の file も同じ名前に替える。
+
 ## product の AGENTS.md
 
 AI agent への指示は、product の root の `AGENTS.md` を正本にする。`CLAUDE.md` には、それを読み込む `@AGENTS.md` の 1 行だけを書く。(見た 4)
@@ -91,7 +99,7 @@ AI agent への指示は、product の root の `AGENTS.md` を正本にする�
 - 触らない: `ruff-base.toml`、`.copier-answers.yml`
 - 一緒に直す: 設定の項目を足したら `.env.example`
 - 設計を決める前か変える前: https://github.com/kosako/engineering-catalog の README を開き、設計を確かめる page へ進んで、変えるものの行から読む
-- engineering-catalog の版: `ci.yml` の部品の pin にある tag で読む。pin が無ければ最新の tag。main は次の版の途中のことがある
+- engineering-catalog の版: `.github/workflows/` で部品 (`kosako/engineering-catalog/actions/`) を呼ぶ行の tag で読む。無ければ最新の tag。main は次の版の途中のことがある
 ```
 
 ## 組み合わせを足すとき

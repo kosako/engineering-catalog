@@ -102,12 +102,12 @@ npm run lint && npm run format:check && npm run typecheck && npm test
 ### 1. template を入れる
 
 ```sh
-git switch -c adopt-engineering-catalog &&
+test ! -e .copier-answers.yml && git switch -c adopt-engineering-catalog &&
 uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.0 --defaults --overwrite --data template=node-npm gh:kosako/engineering-catalog . &&
 git status --short && git diff -- .github
 ```
 
-`ci.yml` が既にあれば、template は書き換えない。`dependabot.yml` は置き換わるので、自分で足していた設定は、差分を見て戻す。
+`.copier-answers.yml` が既にあれば、何もせずに止まる。[別の template を使っている repo](README.md#別の-template-を使っている-repo) の形に替える。`ci.yml` が既にあれば、template は書き換えない。`dependabot.yml` は置き換わるので、自分で足していた設定は、差分を見て戻す。
 更新の bot がほかに動いていないかを、設定の file と最近の PR で見る。動いていれば、どちらか 1 つにする。
 
 ### 2. 自分の CI の隣に置く

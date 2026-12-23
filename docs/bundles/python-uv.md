@@ -58,12 +58,13 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 ### 1. template と道具を入れる
 
 ```sh
-git switch -c adopt-engineering-catalog &&
+test ! -e .copier-answers.yml && git switch -c adopt-engineering-catalog &&
 uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.0 --defaults --overwrite --data template=python-uv gh:kosako/engineering-catalog . &&
 uv add --dev ruff mypy pytest &&
 git status --short && git diff -- .github
 ```
 
+- `.copier-answers.yml` が既にあれば、何もせずに止まる。[別の template を使っている repo](README.md#別の-template-を使っている-repo) の形に替える。
 - `ci.yml` が既にあれば、template は書き換えない。無ければ置く。
 - `dependabot.yml` は置き換わる。自分で足していた設定は、差分を見て戻す。
 - 更新の bot がほかに動いていないかを、設定の file と最近の PR で見る。動いていれば、どちらか 1 つにする。
@@ -217,6 +218,8 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
 
 3. `UU` の file があれば競合している。Copier は競合しても exit 0 で終わるので、必ず見る。直して PR にする。
 4. product の `AGENTS.md` に設計を確かめる 2 行が無ければ、[例](README.md#product-の-agentsmd) から写す。
+5. v0.3.1 かそれより前の版から上げたときは、`ci.yml` に残る古い comment を消す。部品の step の上の説明と、`# ----` で始まる 3 行である。
+   入力は Copier の質問で変え、`with:` を手で足さないと書いてあるが、今は product が直接変える。
 
 `ruff-base.toml` は直さない。`dependabot.yml` の間隔は product で変えてよく、同じ行が新しい版でも変わったときだけ競合する。
 
