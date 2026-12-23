@@ -35,13 +35,16 @@ engineering-catalog が product の repo に求める、合否のある基準。
 | ID | 当たる条件 | repo で探す手がかり |
 | --- | --- | --- |
 | `data` | 失うと作り直せない data を持つ | migration、DB の接続、利用者が作る file |
-| `people` | 自分以外の人の情報を持つか、外へ送る | 名前、address、投稿、位置、利用者の ID の項目 |
+| `people` | 自分以外の人の情報を持つか、外へ送る。だれでも読める物も同じ。ただし、だれでも読める物を画面に出すだけで保存しないなら当たらない | 名前、address、投稿、位置、利用者の ID の項目 |
 | `network` | product が受け取る所 (URL、bot、mail の受信箱) へ、自分以外の人か、信頼しない相手が network 越しに送れる。自分で選んだ物を取りに行くだけなら当たらない | server の入口、webhook、公開の URL、bot の message か mail を読む code |
 | `unattended` | 人が見ていない間に動く | 定期の起動、常駐、queue の worker |
 | `external` | 外の service を呼ぶか、取り消せない操作をする | HTTP の client、SDK、送信、削除、支払い |
 | `ui` | 自分以外の人が画面で操作する | 画面の code |
 | `publish` | ほかの人が入れて使う物を配るか、code を公開する | package の設定、release の workflow、repo の公開範囲 |
 | `llm` | product の機能として LLM を呼ぶ | LLM の SDK か CLI の呼び出し、prompt の file |
+
+`people` のうち「公開の物」とは、取った時にだれでも読めた物と、その要約や訳を指す。相手を限った投稿、本人から預かった物、書いた人を評価したり分類したりした結果は入れない。
+公開の物も数えるのは、保存した後は、いつ消すかを決めるのが product だけになるためである。(判断)
 
 ## 確認の種別
 
