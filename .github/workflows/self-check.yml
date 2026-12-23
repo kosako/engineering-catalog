@@ -35,6 +35,12 @@ jobs:
         with:
           version: "0.13.15"
           enable-cache: false
+      # 部品 node-npm-ci の test が、見本の範囲に合う Node.js を使う。runner に入っている版は範囲の外。
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: tests/fixtures/node-npm/package.json
+          package-manager-cache: false
       # token (contents の read) は、zizmor が pin と版の comment の食い違いを GitHub の API で照らすのに使う。
       - name: Run all checks
         env:
@@ -71,3 +77,35 @@ jobs:
         uses: ./catalog/actions/python-uv-ci
       - name: Check that the test results remain
         run: grep -q 'tests="1"' "$RUNNER_TEMP/python-uv-ci/junit.xml"
+
+  # 上と同じことを、node-npm の部品で見る。壊した見本が止まる step は、scripts/tests/test_node_npm_ci.py が見る。
+  node-npm-ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalog
+          persist-credentials: false
+      # Oxlint と Prettier は .gitignore の path を見ないので、catalog/ を検査から外せる。
+      - name: Place the fixture with a type error
+        run: |
+          cp -R catalog/tests/fixtures/node-npm/. .
+          echo 'catalog/' >> .gitignore
+          echo 'export const wrong: number = "a";' > src/wrong.ts
+      # 既定の入力で検査が走り、job が落ちることを見る。test の前で止まるので、artifact は下の呼び出しとぶつからない。
+      - name: Reject the type error
+        id: mistyped
+        continue-on-error: true
+        uses: ./catalog/actions/node-npm-ci
+      - name: Check that it was rejected
+        env:
+          OUTCOME: ${{ steps.mistyped.outcome }}
+        run: |
+          test "$OUTCOME" = failure || { echo "::error::型の誤りが通った"; exit 1; }
+          test ! -e "$RUNNER_TEMP/node-npm-ci/junit.xml" || { echo "::error::型の検査の前に test が走った"; exit 1; }
+          rm src/wrong.ts
+      - name: Run the component
+        uses: ./catalog/actions/node-npm-ci
+      - name: Check that the test results remain
+        run: grep -q '<testcase name="2 つの数を足す"' "$RUNNER_TEMP/node-npm-ci/junit.xml"

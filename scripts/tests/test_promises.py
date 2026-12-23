@@ -23,13 +23,18 @@ ROOT = Path(__file__).resolve().parents[2]
 # 部品の入力と既定。
 INPUTS = {
     "python-uv-ci": {"format-check": "true", "type-check": "true", "pytest-args": "-q"},
+    "node-npm-ci": {"lint-check": "true", "format-check": "true", "type-check": "true"},
 }
+# 部品 node-npm-ci が、product の package.json に求める script の名前。
+SCRIPTS = {"lint", "format:check", "typecheck", "test:ci"}
 # template が更新の道具に見せる依存の種類。
 ECOSYSTEMS = {
     "python-uv": {"uv", "github-actions"},
+    "node-npm": {"npm", "github-actions"},
 }
 HEADINGS = {
     "docs/bundles/python-uv.md": {"型の検査を始める", "検査を見送る"},
+    "docs/bundles/node-npm.md": {"型の検査を始める", "検査を見送る"},
     "docs/requirements/README.md": {"記録の file の形", "外すときの記録の置き場"},
 }
 # 要求の文書の節。ほかの repo の監査が、この見出しで条件を読む。
@@ -61,6 +66,23 @@ class PromisesTest(unittest.TestCase):
                 self.assertEqual(keep["with"]["name"], component + "-junit-${{ github.job }}")
                 self.assertEqual(keep["with"]["retention-days"], 14)
                 self.assertEqual(keep["with"]["path"], count["env"]["RESULTS"])
+
+    def test_npm_scripts(self) -> None:
+        steps = load(ROOT / "actions/node-npm-ci/action.yml")["runs"]["steps"]
+        called = {
+            name
+            for step in steps
+            for name in re.findall(r"npm run (?:--\S+ )*(\S+)", step.get("run", ""))
+        }
+        self.assertEqual(called, SCRIPTS)
+        self.assertEqual(
+            [step["name"] for step in steps if "JUNIT_FILE" in step.get("env", {})], ["Test"]
+        )
+        installs = [
+            line for s in steps for line in s.get("run", "").splitlines() if "npm ci" in line
+        ]
+        self.assertEqual(len(installs), 1)
+        self.assertIn("--ignore-scripts", installs[0])
 
     def test_template_has_to_be_chosen(self) -> None:
         question = load(ROOT / "copier.yml")["template"]

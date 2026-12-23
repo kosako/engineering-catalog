@@ -1,0 +1,19 @@
+{
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true, "denyWarnings": true },
+  "rules": {
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          {
+            "from": "package",
+            "package": "node:test",
+            "name": ["test", "it", "describe", "suite"]
+          }
+        ]
+      }
+    ],
+    "typescript/no-misused-promises": "error"
+  }
+}

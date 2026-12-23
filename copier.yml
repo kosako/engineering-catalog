@@ -19,6 +19,7 @@ template:
   help: 使う組み合わせ (docs/bundles/ にあるもの)
   choices:
     - python-uv
+    - node-npm
 
 _message_after_copy: |
   続きは、次の文書の「始める」か「今ある product に当てる」にある。
