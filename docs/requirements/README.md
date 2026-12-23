@@ -36,7 +36,7 @@ engineering-catalog が product の repo に求める、合否のある基準。
 | --- | --- | --- |
 | `data` | 失うと作り直せない data を持つ | migration、DB の接続、利用者が作る file |
 | `people` | 自分以外の人の情報を持つか、外へ送る | 名前、address、投稿、位置、利用者の ID の項目 |
-| `network` | 自分以外の人か、信頼しない相手が network 越しに届く | server の入口、webhook、公開の URL |
+| `network` | product が受け取る所 (URL、bot、mail の受信箱) へ、自分以外の人か、信頼しない相手が network 越しに送れる。自分で選んだ物を取りに行くだけなら当たらない | server の入口、webhook、公開の URL、bot の message か mail を読む code |
 | `unattended` | 人が見ていない間に動く | 定期の起動、常駐、queue の worker |
 | `external` | 外の service を呼ぶか、取り消せない操作をする | HTTP の client、SDK、送信、削除、支払い |
 | `ui` | 自分以外の人が画面で操作する | 画面の code |
