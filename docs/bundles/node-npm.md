@@ -15,7 +15,7 @@ stack に依らない満たし方は、[組み合わせの README](README.md) �
 
 ## 始める
 
-Node 26 が入った machine で、空の directory から始める。1 行目の `demo-app` を product の名前に替えて、全部を貼る。
+Node 26 と [uv](https://docs.astral.sh/uv/getting-started/installation/) が入った machine で、空の directory から始める。uv は template を入れるためだけに使う。1 行目の `demo-app` を product の名前に替えて、全部を貼る。
 
 ```sh
 name=demo-app && mkdir "$name" && cd "$name" && git init -b main &&
@@ -97,7 +97,7 @@ npm run lint && npm run format:check && npm run typecheck && npm test
 
 ## 今ある product に当てる
 
-先に誤りの数を数え、直すか見送るかを決めてから PR にする。作業中の変更が無い状態で始める。
+先に誤りの数を数え、直すか見送るかを決めてから PR にする。今使っている Node と [uv](https://docs.astral.sh/uv/getting-started/installation/) が入った machine で、作業中の変更が無い状態から始める。
 
 ### 1. template を入れる
 
@@ -126,7 +126,7 @@ sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .g
 
 ### 3. script と Node の版を書く
 
-道具はそのままでよく、[script の名前](#部品が呼ぶ-script) だけを合わせる。足りない道具は、[既定の例](#既定の例) から選ぶ。
+道具はそのままでよく、[script の名前](#部品が呼ぶ-script) だけを合わせる。足りない道具は、[既定の例](#既定の例) から選び、`npm install --save-dev` で入れる。
 下は既定の例の値である。`=` の後ろを、今 product が使う command と、動かしている Node の版に替える。
 
 ```sh
@@ -140,16 +140,17 @@ npm pkg set 'devEngines.runtime.name=node' 'devEngines.runtime.version=>=24 <25'
 
 ### 4. 数えて、直すか見送るかを決める
 
-CI は最初の失敗で止まり、後ろの検査の誤りが見えない。手元で、4 つとも止めずに走らせる。
+CI は最初の失敗で止まり、後ろの検査の誤りが見えない。依存を CI と同じ形で入れ、4 つとも止めずに走らせる。
 
 ```sh
+npm ci --include=dev --ignore-scripts
 npm run lint ; npm run format:check ; npm run typecheck ; JUNIT_FILE="$(mktemp)" npm run test:ci
 ```
 
 | 検査 | すぐに直せないとき |
 | --- | --- |
 | 整形 | `npx prettier --write .` で一度にそろえる。ほかの作業とぶつかるなら [見送る](#検査を見送る) |
-| lint | 誤りの多い規則を、道具の設定の `overrides` で、今ある場所にだけ `off` にする。新しい code には規則が効く。場所は減らすだけにする。lint の道具がまだ無ければ [見送る](#検査を見送る) |
+| lint | 誤りの行を 1 行の comment (`// oxlint-disable-next-line <規則>`) で黙らせる。多すぎる規則だけは、道具の設定の `overrides` で、今ある file に絞って `off` にする。その file に足した code には規則が効かないので、足した行も review で見る。どちらも減らすだけにする。lint の道具がまだ無ければ [見送る](#検査を見送る) |
 | 型 | 誤りが一部の file にまとまっていれば、その file の頭に `// @ts-nocheck` を書いて外し、記録の file に `quality.type-check` の `3` を書く。全体に散っていれば [見送る](#検査を見送る) |
 | test | 見送れない。落ちる test を先に直す |
 
@@ -167,10 +168,10 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
 | script `lint` | 指摘があれば 0 以外で終わる |
 | script `format:check` | ずれがあれば 0 以外で終わる。file を書き換えない |
 | script `typecheck` | 型の誤りがあれば 0 以外で終わる |
-| script `test:ci` | test を走らせ、JUnit XML を環境変数 `JUNIT_FILE` の path に書く |
+| script `test:ci` | test を走らせ、JUnit XML を環境変数 `JUNIT_FILE` の path に書く。test が落ちたら 0 以外で終わる |
 | `devEngines.runtime` | `name` を `node` に、`version` を Node の版の範囲にする |
 
-- script が無ければ CI は落ちる。中身の無い script (`"lint": "true"` など) は通るので、review で見る。
+- script が無ければ CI は落ちる。中身の無い script (`"lint": "true"` など) は通るので、review で見る。`test:ci` の出力を `tee` などに渡すと、test が落ちても 0 で終わる。
 - Node の版は `devEngines.runtime` だけに書く。範囲に合わない Node では、[npm が手元でも止まる](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#devengines)。
   `.nvmrc` と `.node-version` は、手元の道具の設定によって無視されていた。(見た 3)
 - `test:ci` は `test` とは別の script にする。`node --test` は、file の指定の後ろに足した `--test-reporter` を無視するため。

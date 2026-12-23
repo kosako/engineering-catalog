@@ -70,7 +70,9 @@ class PromisesTest(unittest.TestCase):
     def test_npm_scripts(self) -> None:
         steps = load(ROOT / "actions/node-npm-ci/action.yml")["runs"]["steps"]
         called = {
-            name for step in steps for name in re.findall(r"npm run (\S+)", step.get("run", ""))
+            name
+            for step in steps
+            for name in re.findall(r"npm run (?:--\S+ )*(\S+)", step.get("run", ""))
         }
         self.assertEqual(called, SCRIPTS)
         self.assertEqual(

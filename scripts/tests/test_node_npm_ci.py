@@ -32,6 +32,8 @@ EMPTY_DESCRIBE = 'import { describe } from "node:test";\n\ndescribe("空", () =>
 NO_MATCH = (
     'node --test --test-reporter=junit --test-reporter-destination="$JUNIT_FILE" "none/*.test.ts"'
 )
+# product の .npmrc が、開発用の依存を外し、無い script を合格にする。
+LOOSE_NPMRC = {".npmrc": "omit=dev\nif-present=true\n"}
 NO_CHECKS = {"lint-check": "false", "format-check": "false", "type-check": "false"}
 
 
@@ -73,6 +75,7 @@ class ComponentTest(unittest.TestCase):
         other_version = package(devDependencies={"prettier": "3.0.0"})
         cases: list[tuple[str | None, dict[str, str], dict[str, str]]] = [
             (None, {}, {}),
+            (None, LOOSE_NPMRC, {}),
             ("Check inputs", {}, {"lint-check": "yes"}),
             ("Check inputs", {}, {"format-check": "yes"}),
             ("Check inputs", {}, {"type-check": ""}),
@@ -80,14 +83,14 @@ class ComponentTest(unittest.TestCase):
             ("Check the Node.js version range", other_runtime, {}),
             ("Install dependencies", out_of_range, {}),
             ("Install dependencies", other_version, {}),
-            ("Lint", scripts(lint=None), {}),
+            ("Lint", LOOSE_NPMRC | scripts(lint=None), {}),
             ("Lint", UNUSED, {}),
             ("Lint", FLOATING, {}),
-            ("Format check", scripts(format_check=None), {}),
+            ("Format check", LOOSE_NPMRC | scripts(format_check=None), {}),
             ("Format check", MISFORMATTED, {}),
-            ("Type check", scripts(typecheck=None), {}),
+            ("Type check", LOOSE_NPMRC | scripts(typecheck=None), {}),
             ("Type check", MISTYPED, {}),
-            ("Test", scripts(test_ci=None), {}),
+            ("Test", LOOSE_NPMRC | scripts(test_ci=None), {}),
             ("Test", {TEST: FAILED}, {}),
             ("Check that tests ran", scripts(test_ci=NO_MATCH), {}),
             ("Check that tests ran", {TEST: SKIPPED}, {}),
