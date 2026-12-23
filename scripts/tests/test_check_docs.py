@@ -163,6 +163,10 @@ class CheckTest(unittest.TestCase):
             (GUIDE, "`../technologies/README.md` を見る"),
             (PRINCIPLES, "`./requirements/README.md` を見る"),
             (PRINCIPLES, "`requirements/README.md` を見る"),
+            (PRINCIPLES, "`requirements/` を見る"),
+            (PRINCIPLES, "`production-readiness.md` を見る"),
+            (PRINCIPLES, "`../README.md` を見る"),
+            (GUIDE, "../../scripts/check.sh で見る"),
             (GUIDE, f"[目次]({url})"),
             (GUIDE, "copier.yml を直す"),
             (GUIDE, "python-uvの例"),
@@ -188,6 +192,8 @@ class CheckTest(unittest.TestCase):
             (GUIDE, "table `personal-data`、`personal-ci-checks`、問いを S3 に置く"),
             (GUIDE, "OWASP の A1"),
             (GUIDE, "`../requirements/README.md` と `../src/main.py`"),
+            (GUIDE, "README.md、`docs/`、`../`、`./`、requirements、design.boundaries.md"),
+            (PRINCIPLES, "requirements と guidelines. README.md"),
             (GUIDE, "`quality.lint-format` の 1"),
             (
                 GUIDE,
@@ -298,6 +304,7 @@ class CheckTest(unittest.TestCase):
             "[quality.lint-format](requirements/quality.lint-format.md) の 3〜5",
             "`design.none` を開く",
             "DP-2 を見る",
+            "DP-1O を見る",
             "性質 `data`、`none` のとき",
             "| J1 `none` | 問い |",
         ):
@@ -306,6 +313,8 @@ class CheckTest(unittest.TestCase):
 
     def test_principles_come_from_headings(self) -> None:
         self.assertEqual(self.swap(PRINCIPLES, "## DP-1", " ## DP-1"), [])
+        renamed = {c for _, _, c in self.swap(PRINCIPLES, "## DP-1", "## DP-1O")}
+        self.assertEqual(renamed, {"名前"})
         self.assertEqual(
             {c for _, _, c in self.swap(PRINCIPLES, "## DP-1", "```md\n## DP-1\n```\n## ")},
             {"名前"},
@@ -411,7 +420,7 @@ class CheckTest(unittest.TestCase):
         for value in ("", "DP-1O", "DP-1 と DP-1", "DP-1、"):
             with self.subTest(value=value):
                 found = self.swap(GUIDE, "- 考え方: DP-1", f"- 考え方: {value}")
-                self.assertEqual(found, [(GUIDE, 1, "形")])
+                self.assertIn((GUIDE, 1, "形"), found)
         self.assertEqual(self.swap(GUIDE, "- 考え方: DP-1", "- 考え方: DP-1、DP-1"), [])
         self.assertEqual(
             self.swap(GUIDE, "- 開くとき: 性質 `data`", "- 開くとき: "), [(GUIDE, 1, "形")]

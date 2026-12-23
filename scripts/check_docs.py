@@ -239,6 +239,21 @@ class Docs:
                 to = posixpath.join(posixpath.dirname(path), to) if to else path
                 yield target, posixpath.normpath(to), fragment
 
+    def paths(self, f: str, token: str) -> set[str]:
+        """f の文の中の文字が指しうる path。root から見る。
+
+        「./」か「../」で始まるものと、root に無い名前は、f の directory からも見る。
+        """
+        token = token.rstrip(".")
+        if not token.strip("./"):
+            return set()
+        root = posixpath.normpath(token)
+        found = {root} if names_file(root) else set()
+        looks_like_path = "/" in token or "." in token
+        if token.startswith(("./", "../")) or (looks_like_path and root not in self.known):
+            found.add(posixpath.normpath(posixpath.join(posixpath.dirname(f), token)))
+        return found
+
     def named(self, line: str) -> set[str]:
         """文の中に名前のある要求と指針の path。link の先に書いた名前も拾う。"""
         found = re.findall(rf"(?<![\w.-])(?:{self.kinds})\.[a-z][a-z-]*", line)
@@ -268,12 +283,7 @@ def check_direction(docs: Docs) -> Found:
             targets = {to for _, to, _ in docs.links(f, line)} if f in docs.markdown else set()
             targets |= {unquote(m[2]).rstrip("/") for m in OWN_URL.finditer(line)}
             rest = OWN_URL.sub("", LINK.sub("]", line))
-            for path in (m[0].rstrip("./") for m in PATH.finditer(rest)):
-                # root から見て無い path は、文書の directory から見る。
-                to = posixpath.normpath(path)
-                if "/" in path and to not in docs.known:
-                    to = posixpath.normpath(posixpath.join(posixpath.dirname(f), path))
-                targets |= {to} if names_file(to) else set()
+            targets |= {to for m in PATH.finditer(rest) for to in docs.paths(f, m[0])}
             targets |= docs.named(rest)
             for to in sorted(t for t in targets & docs.known if (layer(t) or 6) > own):
                 yield f, n, f"層 {own} から層 {layer(to) or 6} の {to} を指す。消すか外側へ移す"
@@ -327,7 +337,7 @@ def check_numbers(docs: Docs) -> Found:
 def check_names(docs: Docs) -> Found:
     """ID、条件の番号、問いの番号、考え方の番号、性質、役割が、持ち主の文書にある。"""
     titles = (found[1] for _, line in docs.prose(PRINCIPLES) if (found := heading(line)))
-    principles = {m[0] for title in titles if (m := re.match(r"DP-\d+", title))}
+    principles = {m[0] for title in titles if (m := re.match(r"DP-\d+(?!\S)", title))}
     properties = {r.get("ID") for _, r in rows(docs.section(REQUIREMENTS, "product の性質"))}
     roles = {r.get("役割") for _, r in rows(docs.section(BOUNDARIES, "役割の表"))} | {"なし"}
     code_id = re.compile(rf"`((?:{docs.kinds})\.(?!(?:{SUFFIXES})`)[a-z][a-z-]*)`")
@@ -345,7 +355,7 @@ def check_names(docs: Docs) -> Found:
                     yield f, n, f"問い {i} が表に無い。今ある番号に直す"
             for i in set(code_id.findall(line)) - set(docs.ids):
                 yield f, n, f"{i} という要求も指針も無い。今ある ID に直す"
-            for dp in set(re.findall(r"(?<![A-Za-z0-9])DP-\d+", line)) - principles:
+            for dp in set(re.findall(r"(?<![A-Za-z0-9])DP-\w*\d\w*", line, re.A)) - principles:
                 yield f, n, f"{dp} が {PRINCIPLES} に無い。今ある番号に直す"
             for name in {x for m in PROPERTY.finditer(line) for x in re.findall(r"`(\w+)`", m[0])}:
                 if name not in properties:
