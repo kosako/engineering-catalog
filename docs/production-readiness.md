@@ -51,7 +51,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 - 合否は、問いの文と「根拠に見せるもの」だけで決める。答える人によって線が変わらないようにするためである。(判断) 記録があっても、中身が不合格なら「まだ」にする。「引く先」は、作り方を知りたいときに読む。
 - 2 つの物を聞く問いで、片方が product に無ければ、残りだけで答える。例えば A7 は、鍵が無ければ account だけを見る。
 - 相手や操作がいくつもあれば、壊れると一番困る 1 つで見せ、どれで見たかを書く。全部で見るまで待つと、答えが出ないためである。(判断) 「ごと」と書いた行は全部で見る。
-- 記録の置き場は問わない ([確認の種別](requirements/README.md#確認の種別))。公開できない所にあるなら、「手元の記録」と日付だけを書く。
+- 記録の置き場は問わない。やって確かめた記録には、日付も要る ([確認の種別](requirements/README.md#確認の種別))。公開できない所にあるなら、「手元の記録」と日付だけを書く。
 
 | 番号 | 問い | 根拠に見せるもの | 引く先 |
 | --- | --- | --- | --- |
@@ -61,17 +61,17 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | A4 | 本番と同じ作り方、同じ条件で 1 回動かしたか | 記録: 動かした日、commit、起動の command、見た範囲と見ていない範囲。もう本番で毎日動いているなら、動いている版と、起動の仕方か中で使う道具を最後に変えた後で成功した日でよい | [`testing.real-conditions`](guidelines/testing.real-conditions.md#起動の環境) |
 | A5 | 1 つ前の版に戻したことがあるか。戻せない版では、代わりに何をするか | 記録: 戻した日、かかった時間、戻した先の版か commit。試しに戻したものも数える。戻せない版があれば、代わりにすること | [`ops.running`](guidelines/ops.running.md#出す戻す) |
 | A6 | 設定を間違えたとき、書き込む前に止まるか | test: 必須の項目が無い、値の誤り、知らない名前、無い file を 1 つずつ渡すと、DB と file を変えずに止まる | [`design.boundaries`](guidelines/design.boundaries.md#設定と起動) |
-| A7 | 鍵が漏れたら、どの順で替えるか。本番に触れる account は多要素認証か | 記録: 漏れたときの手順、鍵を 1 回替えた日、新しい鍵で動いたこと。account は、多要素認証だと人が見た日 | `security.product` の[漏れと脆弱性](guidelines/security.product.md#漏れと脆弱性)と[鍵と account](guidelines/security.product.md#鍵と-account) |
+| A7 | 鍵が漏れたら、どの順で替えるか。本番に触れる account は多要素認証か | 記録: 失効させ、漏れた道を塞ぎ、その後で新しい鍵を置く手順。鍵を 1 回替えた日と、新しい鍵で動いたこと。account は、多要素認証だと人が見た日 | `security.product` の[漏れと脆弱性](guidelines/security.product.md#漏れと脆弱性)と[鍵と account](guidelines/security.product.md#鍵と-account) |
 | A8 | 失敗した理由が後から分かり、その記録に鍵や私的な中身が無いか | test: 鍵と本文に目印の文字列を入れて失敗させると、log に、失敗した所と理由の区分が出て、目印は出ない | [`ops.running`](guidelines/ops.running.md#log-に出すもの) |
 | A9 | 変えにくいのに決めていないことに、5 つの欄が全部あるか。期日を過ぎたものは無いか | 記録: どの行も 5 欄が埋まり、期日を過ぎていない「まだ決めないこと」の表。1 つも無ければ「無し」と書いた 1 行 | [`design.boundaries`](guidelines/design.boundaries.md#決めたことと決めていないこと) |
-| B1 `data` | backup から、本番とは別の DB か directory に戻し、中身を照合したか | 記録: 戻した日、元と一致した件数、決めた値に収まった時間と、失った量 | [`data.lifecycle`](guidelines/data.lifecycle.md#戻す) |
+| B1 `data` | backup から、本番とは別の DB か directory に戻し、中身を照合したか | 記録: 戻した日、件数と中身が元と一致したこと、かかった時間と失った量。時間も量も、決めた値に収まっている | [`data.lifecycle`](guidelines/data.lifecycle.md#戻す) |
 | B2 `data` | 1 つ前の版の data から上げられ、code と schema の版が合わなければ、書く前に止まるか | test: 前の版の data から上がる。動けない schema では、何も書かずに止まる | [`data.lifecycle`](guidelines/data.lifecycle.md#変える) |
 | C1 `people` | 何を、何のために、いつまで持ち、どこへ送り、どう消すか | 記録: data の種類ごとに、目的、置き場、渡す先、いつ何が消すかを書いた表。test: 期限を過ぎた行が、コピーと索引と派生からも消える | [`data.lifecycle`](guidelines/data.lifecycle.md#消す) |
 | C2 `people` | 漏れたとき、誰に、何を、いつまでに知らせるか | 記録: 知らせる相手、中身、期限と、調べた日 | [`security.product`](guidelines/security.product.md#漏れと脆弱性) |
 | D1 `network` | どの入口を誰が通れるかを、server の側で毎回見ているか | test: 入口ごとに、通してよい人は通り、ほかの人は断られる。data の ID を受ける入口では他人の data の ID を、変更する入口では読むだけの人も渡す | [`security.product`](guidelines/security.product.md#公開する入口)、[`design.auth-boundary`](guidelines/design.auth-boundary.md) |
 | D2 `network` | 守る物、入口、越えられたら困る境目を書いたか | 記録: 4 つの答え、守る物、入口とそこに届く人、境目、書いた日がある 1 枚 | [`security.product`](guidelines/security.product.md#脅威を-1-枚に書く) |
 | E1 `unattended` | 期限までに成功しなかったことを、その仕事が止まっても動く仕組みが知らせるか | 記録: 仕事をわざと止めるか、実際に止まって、知らせが届いた日 | [`ops.running`](guidelines/ops.running.md#気づく) |
-| E2 `unattended` | 二重に起動しても、途中で止まった後に起こし直しても、結果が 1 回分になるか | test: 同じ仕事を 2 つ同時に起こす。process を途中で止めて、もう一度起こす。どちらも結果が 1 回分になる。送り直せない操作では「分からない」が残り、自動では送り直さない | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
+| E2 `unattended` | 二重に起動しても、結果が 1 回分になるか。途中で止まった後に起こし直すと、1 回分になるか、送り直せない分が「分からない」と残るか | test: 同じ仕事を 2 つ同時に起こすと、結果が 1 回分になる。process を途中で止めて起こし直すと、1 回分になるか、「分からない」が残って、送った回数が増えない | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
 | F1 `external` | 期限、回数、大きさ、費用に上限があるか | test: 応答しない相手と、大きすぎる応答を渡すと、決めた所で終わる。使った分だけ払う相手がいれば、費用はその中の 1 つで見て、上限で送らなくなる | [`design.failure-handling`](guidelines/design.failure-handling.md#期限と上限) |
 | F2 `external` | 取り消せない操作 (送信、支払い、削除) は、2 回届くのと届かないのと、どちらを許すかを決めたか | 記録: 操作ごとに、決めた 1 行。test: 2 回呼ぶと、決めたとおりになる | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
 | G1 `ui` | 主な作業を、keyboard だけ、文字 200%、読み上げで終えられるか | 記録: 試した版と、作業ごとに、3 通りとも最後まで終えた結果 | [`product.experience`](guidelines/product.experience.md#誰でも使えること) |
