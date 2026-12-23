@@ -59,19 +59,28 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 
 ```sh
 git switch -c adopt-engineering-catalog &&
-if [ -e .github/workflows/ci.yml ]; then git mv .github/workflows/ci.yml .github/workflows/own.yml; fi &&
 uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.0 --defaults --overwrite --data template=python-uv gh:kosako/engineering-catalog . &&
 uv add --dev ruff mypy pytest &&
 git status --short && git diff -- .github
 ```
 
-- 自分の `ci.yml` があれば `own.yml` に名前を変え、template の `ci.yml` を隣に置く。
+- `ci.yml` が既にあれば、template は書き換えない。無ければ置く。
 - `dependabot.yml` は置き換わる。自分で足していた設定は、差分を見て戻す。
 - 更新の bot がほかに動いていないかを、設定の file と最近の PR で見る。動いていれば、どちらか 1 つにする。
 
-### 2. 自分の CI と並べる
+### 2. 自分の CI の隣に置く
 
-自分の workflow があった repo だけの手順である。[今ある CI と並べるとき](README.md#今ある-ci-と並べるとき)のとおりに直す。
+自分の `ci.yml` があって、template の `ci.yml` が置かれなかった repo だけの手順である。別の名前の file として足す。
+
+```sh
+d=$(mktemp -d) &&
+uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.0 --defaults --data template=python-uv gh:kosako/engineering-catalog "$d" &&
+sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .github/workflows/engineering-catalog.yml
+```
+
+この文書の「`ci.yml`」は、以降この file に読み替える。
+
+自分の workflow がある repo では、最後に [2 つの名前の重なり](README.md#今ある-ci-の隣に置くとき)を見る。
 
 ### 3. 設定を書く
 

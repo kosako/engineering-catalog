@@ -44,17 +44,20 @@ python-uv の入力 `pytest-args` は、この約束より前に公開した例�
 
 `ci.yml` は product の file である。template は最初の 1 回だけ置き、後の版では触らない。守りの直しが要る版では、release の説明に手で直すことを書く。
 
-## 今ある CI と並べるとき
+## 今ある CI の隣に置くとき
 
-template の `ci.yml` を、自分の workflow と混ぜずに隣へ置く。自分の job が動く条件は変わらない。置いた後、自分の workflow を次のように直す。
+template の workflow は新しい file として足し、自分の workflow は書き換えない。自分の job が動く条件、待つ順番、必須の check は、そのまま残る。
+見るのは、次の 2 つの名前だけである。
 
-1. `name:` が `CI` なら、別の名前にする。同じだと `concurrency` の group が重なり、片方の run がもう片方を取り消す。
-2. 部品と同じ検査をする job は消し、`test` という名前の job を残さない。DB の server が要る test は、別の名前の job にする。
-3. `test` を `needs:` で待つ job (配備など) は、`main` への push で動くなら `ci.yml` へ移し、`if:` に条件を書く。tag の push のように
-   `ci.yml` に無い条件で動くなら残し、待つ test も別の名前で残す。
-4. `ci.yml` の job `test` には、`if:` も `needs:` も付けない。飛ばされた job は、[必須の check では成功になる](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)ため。
-5. 残す job は、[ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 2、3、4 に合わせる。
-6. 消した job が必須の check に入っていれば、GitHub の設定で `test` に入れ替える。入れ替えるまで、その check は待ちのまま残る。
+- workflow の `name:`。自分の workflow にも `CI` があれば、template の方を別の名前にする。同じだと `concurrency` の group が重なり、片方の run が
+  もう片方を取り消す。
+- check の名前 `test`。自分の job の check も `test` なら、その job に `name: own-test` を付ける。job の key は変えないので、`needs:` は切れない。
+  `test` が必須の check だったなら、`own-test` も必須に加える。
+
+部品を呼ぶ job には、`if:` も `needs:` も付けない。飛ばされた job は、[必須の check では成功になる](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)ため。
+
+部品と重なる自分の job は、残しても時間が余計にかかるだけである。消すのは別の PR にし、それを待つ job、file を呼ぶ workflow、必須の check を先に見る。
+自分の workflow が [ci.hardened-workflow](../requirements/ci.hardened-workflow.md) を満たすかも、そこで見る。
 
 ## stack がまだ無いとき
 

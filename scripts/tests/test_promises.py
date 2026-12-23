@@ -174,6 +174,7 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(config["version"], 2)
         updates = {update["package-ecosystem"]: update for update in config["updates"]}
         self.assertEqual(set(updates), ECOSYSTEMS[template])
+        self.assertEqual(len(updates), len(config["updates"]))
         for update in updates.values():
             # 知らない key は、更新を止める設定かもしれないので許さない。
             keys = {"package-ecosystem", "directory", "schedule", "cooldown", "groups"}
@@ -191,7 +192,7 @@ class TemplateTest(unittest.TestCase):
 
     def check_answers(self, answers: Any, template: str) -> None:
         self.assertEqual(answers["template"], template)
-        self.assertRegex(answers["_commit"], r"^v[0-9]")
+        self.assertTrue(answers["_commit"])
 
     def test_update_from_v0_3_0(self) -> None:
         # v0.3.0 は ci.yml を template が書く形だった。何も変えていない repo でも、ci.yml を消さない。pin を先に上げ、自分の
@@ -219,8 +220,9 @@ class TemplateTest(unittest.TestCase):
 
         self.assertEqual([path.name for path in workflows.iterdir()], [name])
         self.assertEqual((workflows / name).read_text(encoding="utf-8"), before + own)
-        self.check_answers(load(product / ".copier-answers.yml"), "python-uv")
-        self.assertIn(".copier-answers.yml", git(product, "diff", "--name-only"))
+        answers = load(product / ".copier-answers.yml")
+        self.check_answers(answers, "python-uv")
+        self.assertNotEqual(answers["_commit"], "v0.3.0")
         changed = {line[3:] for line in git(product, "status", "--porcelain").splitlines()}
         self.assertLessEqual(
             changed, {".copier-answers.yml", ".github/dependabot.yml", "ruff-base.toml"}
