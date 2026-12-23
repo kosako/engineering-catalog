@@ -174,6 +174,7 @@ class CheckTest(unittest.TestCase):
             (GUIDE, f"_{url}_。"),
             (GUIDE, "https://github.com/kosako/agent-tools"),
             (GUIDE, "[資料](https://example.com/a) は scripts/check.sh で見る"),
+            (GUIDE, "[https://example.com/a](../technologies/README.md)"),
             (GUIDE, "copier.yml を直す"),
             (GUIDE, "python-uvの例"),
             (GUIDE, "部品 `python-uv-ci`"),
@@ -222,7 +223,7 @@ class CheckTest(unittest.TestCase):
             (GUIDE, "table `personal-data`、`personal-ci-checks`、問いを S3 に置く"),
             (GUIDE, "OWASP の A1"),
             (GUIDE, "https://example.com/資料/python-uv を見る"),
-            (GUIDE, "[x](https://example.com/wiki/Tool_(agent-tools)) を見る"),
+            (GUIDE, "[x](https://example.com/wiki/Tool_%28agent-tools%29) を見る"),
             (GUIDE, "`../requirements/README.md` と `../src/main.py`"),
             (GUIDE, "README.md、`docs/`、`../`、`./`、requirements、design.boundaries.md"),
             (PRINCIPLES, "requirements と guidelines. README.md"),
@@ -261,6 +262,11 @@ class CheckTest(unittest.TestCase):
             own + "docs/principles.md#無い見出し",
             own + "docs/未作成.md",
             f"_{own}docs/none.md_。",
+            f"[x]({own}docs/principles.md_)",
+            f"[x]({own}docs/none.md#)",
+            own.replace("https", "http") + "docs/none.md",
+            "[https://example.com/a](none.md)",
+            f"[https://example.com/a]({own}docs/none.md)",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [(INDEX, 1, "link")])

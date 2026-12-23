@@ -84,11 +84,11 @@ GUIDE_HEAD, GUIDE_ITEMS, QUESTIONS = 50, 10, 25
 
 OUTSIDE = r"agent-tools|production レール"
 LINK = re.compile(r"\]\(<?([^)\s>]+)[^)]*\)|^\[[^\]]+\]: *(\S+)")
-# URL の終わりは、空白、括弧の閉じ、引用の印、読点か句点。
-URL = re.compile(r"[a-z][a-z0-9+.-]*://(?:\([^\s()<>\"'`|]*\)|[^\s()<>\"'`|。、」）])+")
+# URL は、空白、括弧、引用の印、読点か句点で終わる。括弧の対応は見ない。
+URL = re.compile(r"[a-z][a-z0-9+.-]*://[^\s<>()\[\]\"'`|。、「」（）]+")
 OWN = "://github.com/kosako/"
 OWN_FILE = re.compile(
-    r"https://github\.com/kosako/engineering-catalog/(?:blob|tree)/([^/]+)/([^#?]+)[^#]*(?:#(.+))?"
+    r"https?://github\.com/kosako/engineering-catalog/(?:blob|tree)/([^/]+)/([^#?]+)[^#]*(?:#(.*))?"
 )
 # path に使う文字の並び。前に link の印 (「](」か「]: 」) があれば、それも取る。
 TOKEN = re.compile(r"(\]\(<?|\]: *)?(?<![A-Za-z0-9_./-])([A-Za-z0-9_.][A-Za-z0-9_./-]*)")
@@ -156,10 +156,17 @@ def heading(line: str) -> tuple[int, str] | None:
 
 
 def own_files(line: str) -> list[tuple[str, str, str, str]]:
-    """この repo の file を指す URL の、書いてある文字、版、path、見出し。端の強調と句読点は除く。"""
-    urls = (m[0].rstrip("_*.,:;") for m in URL.finditer(line))
-    found = [(url, m) for url in urls if (m := OWN_FILE.fullmatch(url))]
-    return [(u, m[1], unquote(m[2]).rstrip("/"), unquote(m[3] or "")) for u, m in found]
+    """この repo の file を指す URL の、書いてある文字、版、path、見出し。
+
+    link の先は書いてあるまま読む。文の中の URL は、終わりの強調と句読点を除く。
+    """
+    out = []
+    for m in URL.finditer(line):
+        target = line[: m.start()].endswith(("](", "<", "]: "))
+        url = m[0] if target else m[0].rstrip("_*.,:;")
+        if own := OWN_FILE.fullmatch(url):
+            out.append((url, own[1], unquote(own[2]).rstrip("/"), unquote(own[3] or "")))
+    return out
 
 
 def anchors(text: str) -> set[str]:
