@@ -1,8 +1,5 @@
 # deps.update-automation
 
-- 層: 全体 (stack に依らない)
-- 状態: v0.1.0 で入れる
-
 ## 目的
 
 依存と GitHub Actions の action の更新が、決まった 1 つの道具で届くこと。新しい release をすぐには取り込まず、乗っ取られた
@@ -14,23 +11,29 @@ release が見つかるまでの間を置くこと。
 
 ## 満たす条件
 
-1. 更新の道具は Dependabot だけにする。更新の bot を増やさない。
-2. `github-actions` と、その repo の言語の依存 (例: uv、npm、gomod) を、Dependabot に見せる。
+1. 更新の道具を 1 つに決め、更新の bot を重ねない。
+2. GitHub Actions の action と、その repo の言語の依存を、その道具に見せる。
 3. version updates に、7 日の cooldown を付ける。security updates は待たせない。
 4. minor と patch の更新は 1 つの PR にまとめ、major は別の PR にする。security updates もまとめる。
 
-確かめる間隔 (`schedule.interval`) は、組み合わせの template の既定に従い、repo ごとに変えてよいものとします。
+version updates は新しい版への更新、security updates は脆弱性を直す更新、cooldown は公開から取り込むまでに置く間のこと。
+確かめる間隔は、組み合わせの template の既定に従い、repo ごとに変えてよい。
+
+条件 3 には限界がある。7 日を待つのは、道具が更新の相手に選んだ依存だけになる。その更新と一緒に lock へ入る間接の依存には
+効かず、公開されたばかりの版が入りうる。更新の PR では、lock に増えた間接の依存も review で見る。
 
 ## 確かめ方
 
-| 条件 | 確かめ方 | 今の状態 |
-| --- | --- | --- |
-| 1 | review で見る。PR の review の振り分けと pin の検査 (agent-tools) は、Dependabot の PR を前提にしている | まだ無い |
-| 2 | 組み合わせの template の `dependabot.yml` が、既定で満たす。agent-tools の `personal-repo-baseline` は、`dependabot.yml` があることだけを見る | 部品が満たす |
-| 3 | 組み合わせの template の `dependabot.yml` が、既定で満たす | 部品が満たす |
-| 4 | 組み合わせの template の `dependabot.yml` が、既定で満たす | 部品が満たす |
+組み合わせの template が置く更新の設定は、最初から条件を満たす。その後に直した所は、次のように見る。
+
+| 条件 | 確かめ方 |
+| --- | --- |
+| 1 | review で見る。別の bot の設定 file が無いかと、別の bot の PR が来ていないかを見る |
+| 2 | review で見る。言語か manifest の置き場を足したときに、設定にも足したかを見る |
+| 3 | review で見る |
+| 4 | review で見る |
 
 ## 外すとき
 
-守りの基準なので、public な repo の file には外したことを書かず、手元の記録に置きます
+守りの基準なので、public な repo の file には外したことを書かず、手元の記録に置く
 ([要求の README](README.md#外すときの記録の置き場))。

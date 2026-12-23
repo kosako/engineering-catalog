@@ -1,15 +1,12 @@
 # ci.hardened-workflow
 
-- 層: 全体 (stack に依らない)
-- 状態: v0.1.0 で入れる
-
 ## 目的
 
 CI の workflow が最小の権限で動き、止まらなくなった job や、外部の action の tag の付け替えで壊れないこと。
 
 ## 当てはまる repo
 
-GitHub Actions で CI を動かす repo。
+GitHub Actions で CI を動かす repo。条件は GitHub Actions の言葉で書いてあり、ほかの CI の repo には、そのままでは当てはまらない。
 
 ## 満たす条件
 
@@ -21,18 +18,23 @@ GitHub Actions で CI を動かす repo。
 5. `pull_request` で動く workflow は、`concurrency` で同じ PR の古い run を取り消す。
 6. public な repo では、self-hosted runner を使わない。
 
+条件 4 の上限は、普段かかる時間の 2 倍ほどを目安にする。上限に近づいたら、上げる前に、遅くなった理由を見る。
+
 ## 確かめ方
 
-| 条件 | 確かめ方 | 今の状態 |
-| --- | --- | --- |
-| 1 | 組み合わせの template の `ci.yml` が、既定で満たす。product で足した job は review で見る | 部品が満たす |
-| 2 | 組み合わせの template の `ci.yml` が、既定で満たす | 部品が満たす |
-| 3 | engineering-catalog の CI で、zizmor の監査 (`unpinned-uses` と `ref-version-mismatch`) が、この repo の workflow、部品の中、template が描く `ci.yml` を見る (#4)。版の comment が無いことと、product で足した action は review で見る | 部品が満たす |
-| 4 | agent-tools の `personal-ci-check` の規則 `timeout-missing` | 今ある検査 |
-| 5 | agent-tools の `personal-ci-check` の規則 `concurrency-missing` が、`concurrency` の有無を見る。同じ PR の古い run を取り消す設定 (`cancel-in-progress`) かは、review で見る | 今ある検査 (有無だけ) |
-| 6 | review で見る。agent-tools の `personal-ci-runner` (private な repo の CI を手元で走らせる) は、public な repo には runner を登録しない | まだ無い |
+組み合わせの template が置いた `ci.yml` は、最初から条件を満たす。その後は product の file なので、直した所と足した job を、
+次のように見る。
+
+| 条件 | 確かめ方 |
+| --- | --- |
+| 1 | review で見る |
+| 2 | review で見る |
+| 3 | 版の comment が無いことと、product で足した action は review で見る。CI の設定を読む検査を product で走らせるなら、pin の形と、版の comment の食い違いはその検査で見る |
+| 4 | review で見る。CI の設定を読む検査を product で走らせるなら、その検査で見る |
+| 5 | review で見る。CI の設定を読む検査を product で走らせるなら、`concurrency` の有無はその検査で見る。古い run を取り消す設定 (`cancel-in-progress`) かは review で見る |
+| 6 | review で見る。repo の公開範囲を変えるときにも見る |
 
 ## 外すとき
 
-守りの基準なので、public な repo の file には外したことを書かず、手元の記録に置きます
+守りの基準なので、public な repo の file には外したことを書かず、手元の記録に置く
 ([要求の README](README.md#外すときの記録の置き場))。
