@@ -209,7 +209,7 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
 
 1. Dependabot が出した、部品の pin を上げる PR を merge する。先に release の説明の頭を読み、新しく落ちる場合があれば直す。
 2. 別の branch で、ほかの file (`ruff-base.toml`、`dependabot.yml`) を同じ版に上げる。作業中の変更が無い状態で走らせる。
-   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。
+   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。[記録の file を分けた repo](README.md#別の-template-を使っている-repo) では、`--answers-file` も付ける。
 
    ```sh
    uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.0 &&
@@ -218,7 +218,7 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
 
 3. `UU` の file があれば競合している。Copier は競合しても exit 0 で終わるので、必ず見る。直して PR にする。
 4. product の `AGENTS.md` に設計を確かめる 2 行が無ければ、[例](README.md#product-の-agentsmd) から写す。
-5. v0.3.1 かそれより前の版から上げたときは、`ci.yml` に残る古い comment を消す。部品の step の上の説明と、`# ----` で始まる 3 行である。
+5. v0.3.1 かそれより前の版から上げたときは、`ci.yml` に残る古い comment を消す。file の頭の説明、部品の step の上の説明、`# ----` で始まる 3 行である。
    入力は Copier の質問で変え、`with:` を手で足さないと書いてあるが、今は product が直接変える。
 
 `ruff-base.toml` は直さない。`dependabot.yml` の間隔は product で変えてよく、同じ行が新しい版でも変わったときだけ競合する。

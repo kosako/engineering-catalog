@@ -257,7 +257,7 @@ file の全体を黙らせる `// @ts-nocheck` が記録なしに増えていな
 
 1. Dependabot が出した、部品の pin を上げる PR を merge する。先に release の説明の頭を読み、新しく落ちる場合があれば直す。
 2. 別の branch で、`dependabot.yml` を同じ版に上げる。作業中の変更が無い状態で走らせる。
-   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。
+   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。[記録の file を分けた repo](README.md#別の-template-を使っている-repo) では、`--answers-file` も付ける。
 
    ```sh
    uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.0 &&
