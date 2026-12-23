@@ -143,8 +143,8 @@ npm pkg set 'devEngines.runtime.name=node' 'devEngines.runtime.version=>=24 <25'
 CI は最初の失敗で止まり、後ろの検査の誤りが見えない。依存を CI と同じ形で入れ、4 つとも止めずに走らせる。
 
 ```sh
-npm ci --include=dev --ignore-scripts
-npm run lint ; npm run format:check ; npm run typecheck ; JUNIT_FILE="$(mktemp)" npm run test:ci
+npm ci --include=dev --ignore-scripts &&
+(export npm_config_if_present=false ; npm run lint ; npm run format:check ; npm run typecheck ; JUNIT_FILE="$(mktemp)" npm run test:ci)
 ```
 
 | 検査 | すぐに直せないとき |
