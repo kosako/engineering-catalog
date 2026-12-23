@@ -1,5 +1,5 @@
-# engineering-catalog の template python-uv が置いた file (docs/bundles/python-uv.md)。repo に固有の変更をしてよい。
-# copier update は、repo の変更を残して新しい版を当てる。ただし部品の step は手で変えない (下の comment)。
+# engineering-catalog の template python-uv が最初の 1 回だけ置いた file。この repo が持ち、自由に変えてよい。
+# https://github.com/kosako/engineering-catalog/blob/{{ _copier_answers._commit }}/docs/bundles/python-uv.md
 name: CI
 
 on:
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # job の名前 (check の名前) は、.github/repo-baseline.json の required_checks が指す。変えたら一覧も合わせる。
+  # job の名前が check の名前になる。変えるときは、必須の check の設定も直す。
   test:
     runs-on: ubuntu-24.04
     # 止まらなくなった job が、既定の 360 分を使い切らないための上限 (ci.hardened-workflow の 4)。
@@ -28,20 +28,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # engineering-catalog の部品。pin は、この file を置いた template の版と同じ commit を指す。更新は Dependabot が
-      # 出す。入力は Copier の質問の答えで変え、この step に with: を手で足さない (docs/bundles/python-uv.md)。
-      # pin の行のすぐ上と下の comment の行は、版をまたいで変えない。pin の行のすぐ隣が変わると、Dependabot が先に pin を
-      # 上げた repo で copier update が競合するため。
-      # ---- engineering-catalog の部品 (この step は template が書く) ----
+      # engineering-catalog の部品。pin は Dependabot が上げる。検査を見送るときは値を "false" にし、理由と見直す時期を
+      # 記録に書く。
       - uses: kosako/engineering-catalog/actions/python-uv-ci@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
-        # ---- 入力は Copier の質問の答えから template が書く ----
-{%- if not format_check or not type_check %}
         with:
-{%- if not format_check %}
-          format-check: "false"
-{%- endif %}
-{%- if not type_check %}
-          type-check: "false"
-{%- endif %}
-{%- endif %}
-      # ---- 部品の step はここまで。この repo の step と job は、この行より下に足す ----
+          format-check: "true"
+          type-check: "true"

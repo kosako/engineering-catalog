@@ -28,6 +28,8 @@ commit を省くと、default branch の先頭を見ます。`--json` を付け�
 採用した版は、部品の pin の SHA を、この clone の tag に引き当てて決めます。pin の後ろの comment は使いません。最新の版は、
 この clone の一番新しい版の tag です。remote の tag より古いときは、そのことを出します。
 
+部品を `ci.yml` 以外の file で呼ぶ product には対応していません。点検は 0 以外で終わり、合格にはなりません。
+
 YAML の file (product の 3 つの file と、部品の `action.yml`) は、同じ key が 2 回あるもの、`<<` (ほかの mapping の取り込み) や
 タグ (`!!int` など) を使ったものを、読めない file として扱います。`ci.yml` を読めないと、部品の pin も分からないので、採用した
 版の基準では、見る条件がどれも `error` になります。

@@ -1,25 +1,25 @@
-# engineering-catalog の Copier の template の入口。template の中身は templates/<名前>/ に置き、質問 template で
-# 選ぶ (docs/bundles/)。product の repo には、tag を指定して当てる (例: copier copy --vcs-ref v0.1.0)。
+# engineering-catalog の Copier の template の入口。template の中身は templates/<名前>/ に置き、質問 template で選ぶ。
+# product の repo には、tag を指定して当てる (docs/bundles/)。
 #
 # 任意の command を走らせる機能 (Jinja の拡張、_tasks、_migrations) は使わない。--trust なしで動く。
 _min_copier_version: "9.19.1"
 _subdirectory: "templates/{{ template }}"
 
+# ci.yml は最初の 1 回だけ置き、後は product が持つ。部品の pin は Dependabot が上げるので、template も書くと、
+# 同じ行を 2 者が書いて copier update が競合する。既にある ci.yml には書かず、更新のときは作り直しもしない
+# (product が名前を変えたか、消したため)。
+_skip_if_exists:
+  - .github/workflows/ci.yml
+_exclude:
+  - "{% if _copier_operation == 'update' %}.github/workflows/ci.yml{% endif %}"
+
+# stack は後から変えにくいので、既定値を置かない。答えが無ければ、何も置かずに止まる。
 template:
   type: str
   help: 使う組み合わせ (docs/bundles/ にあるもの)
   choices:
     - python-uv
-  default: python-uv
 
-# 部品の入力は、ci.yml に手で書かず、質問の答えで template に書かせる。手で足した行は、版ごとに変わる部品の pin の行の
-# すぐ下に来るので、copier update のたびに競合する。
-format_check:
-  type: bool
-  help: 整形の検査 (ruff format --check) を走らせるか。見送るときは false にし、理由と見直す時期を product の記録に書く
-  default: true
-
-type_check:
-  type: bool
-  help: 型の検査 (mypy) を走らせるか。見送るときは false にし、理由と見直す時期を product の記録に書く
-  default: true
+_message_after_copy: |
+  続きは、次の文書の「始める」か「今ある product に当てる」にある。
+  https://github.com/kosako/engineering-catalog/blob/{{ _copier_answers._commit }}/docs/bundles/{{ template }}.md

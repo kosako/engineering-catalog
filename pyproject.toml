@@ -17,7 +17,6 @@ extend = "templates/python-uv/ruff-base.toml"
 extend-exclude = [
   "tests/fixtures",
   "checks",
-  "scripts/check_rendered_python_uv.py",
   "scripts/check_requirements.py",
   "scripts/self_check.py",
   "scripts/tests/test_check_requirements.py",
@@ -30,5 +29,5 @@ ignore = ["E501"]
 
 [tool.mypy]
 files = ["actions", "scripts"]
-exclude = ['scripts/(check_rendered_python_uv|check_requirements|self_check)\.py$', 'scripts/tests/test_(check_requirements|self_check)\.py$']
+exclude = ['scripts/(check_requirements|self_check)\.py$', 'scripts/tests/test_(check_requirements|self_check)\.py$']
 disallow_untyped_defs = true

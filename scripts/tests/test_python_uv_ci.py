@@ -9,9 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
-from component import WORKERS, run_component
+from component import ROOT, WORKERS, render, run_component
 
-ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / "actions/python-uv-ci"
 
 UNTYPED = '"""見本。"""\n\n\ndef add(a, b):\n    """型なし。"""\n    return a + b\n'
@@ -25,16 +24,22 @@ def line_of(width: int) -> dict[str, str]:
 
 
 class ComponentTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.rendered = Path(directory.name) / "product"
+        render("python-uv", self.rendered)
+
     def run_with(self, files: dict[str, str], given: dict[str, str]) -> tuple[str | None, str]:
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
+            shutil.copytree(self.rendered, project, dirs_exist_ok=True)
             shutil.copytree(
                 ROOT / "tests/fixtures/python-uv",
                 project,
                 dirs_exist_ok=True,
                 ignore=shutil.ignore_patterns(".venv"),
             )
-            shutil.copy(ROOT / "templates/python-uv/ruff-base.toml", project)
             for name, text in files.items():
                 (project / name).write_text(text, encoding="utf-8")
             return run_component(ACTION, project, given)

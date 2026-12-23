@@ -12,6 +12,8 @@ unset GH_TOKEN
 
 run=(uv run --locked --)
 failed=()
+temp=$(mktemp -d) || exit 2
+trap 'rm -rf "$temp"' EXIT
 
 check() {
   local name=$1
@@ -22,6 +24,21 @@ check() {
 
 audit() {
   ${token:+env "GH_TOKEN=$token"} "${run[@]}" zizmor --min-severity medium --format plain "$@"
+}
+
+# template が描いた file も監査する。部品の pin は描いた commit を指し、版の comment が tag にならないので、
+# その行だけを local の呼び出しに替える。
+audit_rendered() {
+  local template name out status=0
+  for template in templates/*/; do
+    name=$(basename "$template")
+    out="$temp/$name"
+    "${run[@]}" copier copy --quiet --vcs-ref HEAD --data "template=$name" . "$out" &&
+      sed -i.bak 's|kosako/engineering-catalog/\(actions/[a-z-]*\)@.*|./\1|' "$out/.github/workflows/ci.yml" &&
+      grep -q 'uses: \./actions/' "$out/.github/workflows/ci.yml" &&
+      audit "$out" || status=1
+  done
+  return "$status"
 }
 
 # 監査が効いていることを、わざと壊した見本で見る。14 は、high の所見があるときの終了 code。
@@ -47,6 +64,7 @@ check "lint" "${run[@]}" ruff check .
 check "整形" "${run[@]}" ruff format --check .
 check "型" "${run[@]}" mypy
 check "監査" audit .
+check "監査 (template が描いた file)" audit_rendered
 check "監査 (壊した見本)" audit_rejects_broken_pins
 
 if [ "${#failed[@]}" -gt 0 ]; then
