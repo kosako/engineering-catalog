@@ -355,10 +355,29 @@ class CheckTest(unittest.TestCase):
         self.assertIn((REQUIREMENT, 6, "番号"), self.swap(REQUIREMENT, "2. 同じ版", "1. 同じ版"))
 
     def test_indented_condition_counts(self) -> None:
-        for item in (" 5. 新しい条件", "   5. 新しい条件", "5) 新しい条件"):
+        for item in (" 5. 新しい条件", "\n5) 新しい条件"):
             with self.subTest(item=item):
                 found = self.swap(REQUIREMENT, "4. 整形\n", f"4. 整形\n{item}\n")
                 self.assertEqual(found, [(BUNDLE, 1, "網羅"), (REQUIREMENT, 1, "網羅")])
+
+    def test_number_swallowed_by_the_line_above(self) -> None:
+        found = self.swap(REQUIREMENT, "4. 整形\n", "4. 整形\n   5. 新しい条件\n")
+        self.assertEqual(found, [(REQUIREMENT, 9, "番号")])
+        found = self.swap(GUIDE, "## 守ること\n\n", "## 守ること\n\n前置き\n9. 決まり\n\n")
+        self.assertEqual([check for _, _, check in found], ["番号"])
+
+    def test_condition_not_on_the_screen_does_not_count(self) -> None:
+        """画面に出ない 2 番目の条件は、番号の持ち主にも、表と照らす相手にもならない。"""
+        old = "2. 同じ版\n"
+        for new in (
+            f"<!--\n{old}-->\n",
+            f"   ```\n   {old}   ```\n",
+            f"> {old}",
+            f"\n        {old}",
+        ):
+            with self.subTest(new=new):
+                found = {check for _, _, check in self.swap(REQUIREMENT, old, new)}
+                self.assertLessEqual({"名前", "網羅"}, found)
 
     def test_question_numbers(self) -> None:
         row = "| A1 | `quality.lint-format` |\n"

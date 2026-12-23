@@ -110,6 +110,21 @@ class PromisesTest(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 self.assertEqual(re.findall(r"^## (.+)$", text, re.M), SECTIONS)
 
+    def test_json_has_one_value_per_key(self) -> None:
+        """json は、重なった key の最後だけを残し、NaN も通す。どちらも、読む道具で値が変わる。"""
+
+        def once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            self.assertEqual(len(pairs), len(dict(pairs)), [key for key, _ in pairs])
+            return dict(pairs)
+
+        listed = subprocess.check_output(["git", "ls-files", "-z", "*.json"], cwd=ROOT, text=True)
+        paths = listed.split("\0")[:-1]
+        self.assertIn(".github/repo-baseline.json", paths)
+        for path in paths:
+            with self.subTest(path=path):
+                text = (ROOT / path).read_text(encoding="utf-8")
+                json.loads(text, object_pairs_hook=once, parse_constant=self.fail)
+
     def test_required_checks_are_jobs(self) -> None:
         baseline = json.loads((ROOT / ".github/repo-baseline.json").read_text(encoding="utf-8"))
         jobs = load(ROOT / ".github/workflows/self-check.yml")["jobs"]
