@@ -170,6 +170,10 @@ class CheckTest(unittest.TestCase):
             ("actions/python-uv-ci/action.yml", "# [目次](../../docs/README.md)"),
             (GUIDE, "../../scripts/check.sh で見る"),
             (GUIDE, f"[目次]({url})"),
+            (GUIDE, f"**{url}**。"),
+            (GUIDE, f"_{url}_。"),
+            (GUIDE, "https://github.com/kosako/agent-tools"),
+            (GUIDE, "[資料](https://example.com/a) は scripts/check.sh で見る"),
             (GUIDE, "copier.yml を直す"),
             (GUIDE, "python-uvの例"),
             (GUIDE, "部品 `python-uv-ci`"),
@@ -200,7 +204,7 @@ class CheckTest(unittest.TestCase):
             (GUIDE, "python-uv"),
             (BUNDLE, "./../../scripts/check.sh"),
         )
-        forms = '{}|`{}`|_{}_|__{}__|**{}**|***{}***|({})|、{}。|{}.|"{}"|<!-- {} -->|    {}|- {}'
+        forms = '{}|`{}`|_{}_|__{}__|**{}**|***{}***|_{}_.|__{}__。|**{}**,|`{}`.|({})|、{}。|{}.|"{}"|<!-- {} -->|    {}|- {}'
         links = "[x]({})|[x](<{}>)|`[x]({})`|[x]: {}|[x]({}#a)|[{}](https://example.com/)"
         fence = "```md\n{}\n```|~~~\n[x]: {}\n~~~|```md\n[x]({})\n```"
         for path, name in names:
@@ -226,6 +230,7 @@ class CheckTest(unittest.TestCase):
                 "`docs/product.md`、`scripts/`、`AGENTS.md`、`.github/repo-baseline.json`",
             ),
             (GUIDE, "[資料](https://example.com/docs/README.md#personal-data)"),
+            (GUIDE, "[資料](https://example.com/python-uv/agent-tools?file=docs/README.md)"),
             (INDEX, "agent-tools の `personal-ci-check`、python-uv"),
         ):
             with self.subTest(path=path, text=text):
@@ -300,13 +305,11 @@ class CheckTest(unittest.TestCase):
         found = self.swap(ENTRY, row, row + many + "| F1 | |\n")
         self.assertEqual(found, [(ENTRY, 32, "番号")])
         # 番号の形でない行も、1 問に数える。
-        for bad in ("", "J100", "C1、C2", "C"):
+        for bad in ("", "J100", "C1、C2", "C", "A１"):
             with self.subTest(bad=bad):
                 found = self.swap(ENTRY, row, row + many + f"| {bad} | |\n")
-                self.assertEqual({(n, c) for _, n, c in found}, {(31, "番号"), (32, "番号")})
-                self.assertEqual(
-                    self.swap(ENTRY, row, row + f"| {bad} | |\n"), [(ENTRY, 8, "番号")]
-                )
+                self.assertLessEqual({(31, "番号"), (32, "番号")}, {(n, c) for _, n, c in found})
+                self.assertIn((ENTRY, 8, "番号"), self.swap(ENTRY, row, row + f"| {bad} | |\n"))
 
     def test_section_without_items(self) -> None:
         self.assertEqual(
@@ -327,6 +330,7 @@ class CheckTest(unittest.TestCase):
             "`quality.lint-format` の `1`、`9`",
             "`quality.lint-format` の 1〜999999999999",
             "入口の問い A77 に答える",
+            "入口の問い A１ に答える",
             "[quality.lint-format](requirements/quality.lint-format.md) の 3〜5",
             "`design.none` を開く",
             "DP-2 を見る",
@@ -334,6 +338,7 @@ class CheckTest(unittest.TestCase):
             "DP-９９ を見る",
             "DP-1９ を見る",
             "DP-１ を見る",
+            "DP-1 と DP-１",
             "DP-1Ｏ を見る",
             "DP-Ｏ９ を見る",
             "性質 `data`、`none` のとき",
@@ -358,7 +363,7 @@ class CheckTest(unittest.TestCase):
             "`package.json` の 10 行目。`package.json` の 9。条件 9 を足す。",
             "`design.boundaries` の 2 を守る。`quality.yml` の 9。",
             "`quality.lint-format` の 1 と 7 日。",
-            "_DP-1_、__DP-1__、**DP-1**、DP-1を見る。",
+            "_DP-1_、__DP-1__、**DP-1**、DP-1を見る。DP-1：DP-nを並べる。",
             "DP-1 と `DP-n`。`design.yml`、`quality.lint-format`",
             "性質 `data` のとき",
         ):

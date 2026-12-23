@@ -10,8 +10,9 @@
 表の「条件」と「番号」の欄は、決まった形だけを受け付ける。文の中は、書いてある名前と番号があるかだけを見て、
 並びや範囲の意味は読まない。文の良し悪しは review で見る。
 
-「向き」は Markdown を解釈しない。link、code、強調、code block のどこに書いても、同じ名前は同じに数える。
-数えないのは、product の repo にも同じ名前がある path (names_file を見る) と、ほかの host の URL だけにする。
+「向き」は、今ある名前がそのまま書いてある所を見つける。Markdown は解釈せず、link、code、強調、code block を区別しない。
+product の repo にも同じ名前がある path (names_file を見る) と、ほかの人の URL の中は数えない。
+言い換えと、途中で切れた名前は見つけないので、review で見る。
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
-from unicodedata import normalize
 from urllib.parse import unquote
 
 # 層。文書と部品は、自分と同じか小さい番号の path だけを名指しする。"/" で終わる行は、その下の全部。
@@ -86,11 +86,15 @@ OUTSIDE = r"agent-tools|production レール"
 LINK = re.compile(r"\]\(<?([^)\s>]+)[^)]*\)|^\[[^\]]+\]: *(\S+)")
 OWN_URL = re.compile(
     r"github\.com/kosako/engineering-catalog/(?:blob|tree)/"
-    r"([^/\s]+)/([^\s)#\"'`>]+)(?:#([^\s)\"'`>]+))?"
+    r"([^/\s]+)/([A-Za-z0-9_./%-]+)(?:#([^\s)\"'`>*]+))?"
 )
 # path に使う文字の並び。前に link の印 (「](」か「]: 」) があれば、それも取る。
 TOKEN = re.compile(r"(\]\(<?|\]: *)?(?<![A-Za-z0-9_./-])([A-Za-z0-9_.][A-Za-z0-9_./-]*)")
-PRINCIPLE = re.compile(r"(?<![A-Za-z0-9])DP-[A-Za-z]*[0-9][A-Za-z0-9]*")
+OTHER_URL = re.compile(r"[a-z][a-z0-9+.-]*://(?!github\.com/kosako/)(?:(?![<>()\"'`|])[!-~])+")
+# 全角の英数字も番号の続きとして取り、無い番号にする。
+PRINCIPLE = re.compile(
+    r"(?<![A-Za-z0-9])DP-(?!n(?![A-Za-z0-9]))[A-Za-z0-9\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]+"
+)
 COUNTER = "[つ個本件行回枚章節段番種点問年月日桁]"
 QUESTION = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d+(?![A-Za-z0-9])")
 # 組み合わせの表の「条件」の欄。link か、link の無い ID に、番号を「、」で並べる。
@@ -205,7 +209,9 @@ class Docs:
         self.numbers = {i: {got for _, got, _ in items} for i, items in self.conditions.items()}
         # 問いの表の行と、そのうち形の合う番号。
         self.questions = [r for r in rows(self.section(ENTRY, "問い")) if "番号" in r[1]]
-        numbers = (re.fullmatch(r"([A-Z]\d)(?: `[a-z]+`)?", r["番号"]) for _, r in self.questions)
+        numbers = (
+            re.fullmatch(r"([A-Z][0-9])(?: `[a-z]+`)?", r["番号"]) for _, r in self.questions
+        )
         self.asked = [m[1] if m else "" for m in numbers]
         self.kinds = "|".join(sorted({i.split(".")[0] for i in self.ids})) or "(?!)"
         # 「<要求の ID> の 1、2」か「条件 1 から 4」。後ろに数え方の字が付く数は、番号でない。
@@ -252,9 +258,9 @@ class Docs:
         """
         line = unquote(line)
         here = posixpath.dirname(f)
-        found = {m[2].rstrip("/") for m in OWN_URL.finditer(line)}
+        found = {m[2].rstrip("/._") for m in OWN_URL.finditer(line)}
         for m in TOKEN.finditer(line):
-            for token in (m[2], m[2].strip("_").rstrip(".")):
+            for token in (m[2], m[2].lstrip("_").rstrip("_.")):
                 if not m[1] and not token.strip("./"):
                     continue
                 root, near = posixpath.normpath(token), posixpath.normpath(f"{here}/{token}")
@@ -276,7 +282,7 @@ class Docs:
     def question_numbers(self, line: str) -> set[str]:
         """文の中の、問いの表と同じ文字で始まる番号。表に無い番号も返す。"""
         letters = {i[0] for i in self.asked if i}
-        return {i for i in QUESTION.findall(normalize("NFKC", line)) if i[0] in letters}
+        return {i for i in QUESTION.findall(line) if i[0] in letters}
 
 
 def check_direction(docs: Docs) -> Found:
@@ -293,7 +299,7 @@ def check_direction(docs: Docs) -> Found:
             yield f, 1, "層の表に無い。置き場を変えるか、scripts/check_docs.py の LAYERS に足す"
         if own is None or own == 6:
             continue
-        for n, line in enumerate(text.splitlines(), 1):
+        for n, line in enumerate(OTHER_URL.sub(" ", text).splitlines(), 1):
             outer = sorted(t for t in docs.mentioned(f, line) if (layer(t) or 6) > own)
             for to in outer:
                 yield f, n, f"層 {own} から層 {layer(to) or 6} の {to} を指す。消すか外側へ移す"
@@ -365,10 +371,8 @@ def check_names(docs: Docs) -> Found:
                     yield f, n, f"問い {i} が表に無い。今ある番号に直す"
             for i in set(code_id.findall(line)) - set(docs.ids):
                 yield f, n, f"{i} という要求も指針も無い。今ある ID に直す"
-            # 全角の文字が混ざる番号も、無い番号として扱う。
-            wide = Counter(PRINCIPLE.findall(normalize("NFKC", line)))
-            for dp in (set(wide) - principles) | set(wide - Counter(PRINCIPLE.findall(line))):
-                yield f, n, f"{dp} が {PRINCIPLES} に無い。今ある番号に直す"
+            for dp in set(PRINCIPLE.findall(line)) - principles:
+                yield f, n, f"{dp} が {PRINCIPLES} に無い。今ある番号に、半角で直す"
             for name in {x for m in PROPERTY.finditer(line) for x in re.findall(r"`(\w+)`", m[0])}:
                 if name not in properties:
                     yield f, n, f"性質 {name} が {REQUIREMENTS} の表に無い。今ある ID に直す"
