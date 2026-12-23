@@ -100,6 +100,8 @@ GOOD = {
 | --- | --- |
 | 向き | [守ること](guidelines/design.boundaries.md#守ること) |
 | lint | [quality.lint-format](requirements/quality.lint-format.md) |
+
+書き方は agent-tools の `personal-ci-check` が見る。
 """,
     ENTRY: """\
 # 出す前の問い
@@ -144,6 +146,9 @@ class CheckTest(unittest.TestCase):
         for path, text in (
             (PRINCIPLES, "[要求](requirements/README.md)"),
             (PRINCIPLES, "`docs/requirements/README.md` を見る"),
+            (REQUIREMENT, "`design.boundaries` を見る"),
+            (REQUIREMENT, "[境目](../guidelines/design.boundaries.md)"),
+            (GUIDE, "入口の問い A1 に答える"),
             (GUIDE, "[組み合わせ](../bundles/)"),
             (GUIDE, f"[目次]({url})"),
             (GUIDE, "copier.yml を直す"),
@@ -151,9 +156,11 @@ class CheckTest(unittest.TestCase):
             (GUIDE, "部品 `python-uv-ci`"),
             (TECHNOLOGIES, "組み合わせ python-uv が使う"),
             (BUNDLE, "scripts/check.sh で見る"),
+            (BUNDLE, "`./scripts/check.sh` で見る"),
             (BUNDLE, "agent-tools が見る"),
             (BUNDLE, "production レール"),
             (BUNDLE, "`personal-ci-check` の規則"),
+            (GUIDE, "personal-ci-check を使う"),
             ("actions/python-uv-ci/action.yml", "# docs/README.md"),
         ):
             with self.subTest(path=path, text=text):
@@ -164,6 +171,9 @@ class CheckTest(unittest.TestCase):
             (GUIDE, "[要求](../requirements/README.md)、DP-1、`docs/principles.md`"),
             (BUNDLE, "`docs/technologies/README.md` と python-uv"),
             (REQUIREMENT, "`actions/checkout@<SHA> # v7.0.1`"),
+            (REQUIREMENT, "`design.yml` と A1 の紙"),
+            (GUIDE, "table `personal-data`、`personal-ci-checks`、問い A10"),
+            (GUIDE, "`quality.lint-format` の 1"),
             (
                 GUIDE,
                 "`docs/product.md`、`scripts/`、`AGENTS.md`、`.github/repo-baseline.json`",
@@ -207,6 +217,8 @@ class CheckTest(unittest.TestCase):
             "[x](principles.md#dp-1-替えにくい決定に時間を使う)",
             "[x](bundles/) と [y](../README.md) と [z](https://example.com/none.md)",
             "## `a` と、b\n\n## `a` と、b\n\n[x](#a-とb-1)",
+            "## 閉じた題 ##\n\n[x](#閉じた題)",
+            " ## 字下げした題\n\n[x](#字下げした題)",
             "```md\n[題名](URL)\n```",
             "`[題名](URL)`",
         ):
@@ -222,6 +234,20 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.swap(GUIDE, "2. 設定", "3. 設定"), [(GUIDE, 10, "番号")])
         self.assertIn((REQUIREMENT, 6, "番号"), self.swap(REQUIREMENT, "2. 同じ版", "1. 同じ版"))
 
+    def test_indented_condition_counts(self) -> None:
+        for item in (" 5. 新しい条件", "   5. 新しい条件", "5) 新しい条件"):
+            with self.subTest(item=item):
+                found = self.swap(REQUIREMENT, "4. 整形\n", f"4. 整形\n{item}\n")
+                self.assertEqual(found, [(BUNDLE, 1, "網羅")])
+
+    def test_question_numbers(self) -> None:
+        row = "| A1 | `quality.lint-format` |\n"
+        self.assertEqual(self.swap(ENTRY, row, row * 2), [(ENTRY, 8, "番号")])
+        many = "".join(f"| C{n} | |\n" for n in range(1, 24))
+        self.assertEqual(self.swap(ENTRY, row, row + many), [])
+        found = self.swap(ENTRY, row, row + many + "| D1 | |\n")
+        self.assertEqual(found, [(ENTRY, 32, "番号")])
+
     def test_section_without_items(self) -> None:
         self.assertEqual(
             self.swap(GUIDE, "## 守ること", "## 守る"), [(INDEX, 5, "link"), (GUIDE, 1, "番号")]
@@ -233,8 +259,15 @@ class CheckTest(unittest.TestCase):
     def test_unknown_names(self) -> None:
         for text in (
             "`quality.lint-format` の 5",
+            "`quality.lint-format` の `5`",
+            "`quality.lint-format` の条件 5",
+            "`quality.lint-format` の 1 と 5",
+            "`quality.lint-format` の 1 から 9",
+            "`quality.lint-format` の 1〜3〜4",
+            "`quality.lint-format` の 4〜1",
+            "`quality.lint-format` の 1〜999999999999",
             "[quality.lint-format](requirements/quality.lint-format.md) の 3〜5",
-            "`ops.none` の 1",
+            "`quality.none` の 1",
             "`design.none` を開く",
             "DP-2 を見る",
             "性質 `data`、`none` のとき",
@@ -246,11 +279,23 @@ class CheckTest(unittest.TestCase):
     def test_known_names(self) -> None:
         for text in (
             "`quality.lint-format` の 1、3〜4。`quality.lint-format` の 5 つの条件。",
+            "`quality.lint-format` の条件 1 から 4。`quality.lint-format` の 1 と 5 つの例。",
+            "`package.json` の 10 行目。`package.json` の 9。条件 9 を足す。",
             "DP-1 と `DP-n`。`design.yml`、`quality.lint-format`",
             "性質 `data` のとき",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [])
+
+    def test_own_condition(self) -> None:
+        self.assertEqual(self.add(REQUIREMENT, "条件 1 と 3、条件 2〜4、条件 5 つ"), [])
+        for text in ("条件 5", "条件 2〜9", "条件 1 か 5"):
+            with self.subTest(text=text):
+                self.assertEqual(self.add(REQUIREMENT, text), [(REQUIREMENT, 1, "名前")])
+
+    def test_unknown_question(self) -> None:
+        self.assertEqual(self.add(ENTRY, "A1 と B1 に答える"), [])
+        self.assertEqual(self.add(ENTRY, "A77 に答える"), [(ENTRY, 1, "名前")])
 
     def test_unknown_role(self) -> None:
         self.assertEqual(
@@ -262,6 +307,9 @@ class CheckTest(unittest.TestCase):
     def test_condition_missing_or_twice(self) -> None:
         self.assertEqual(self.swap(BUNDLE, "の 1、4", "の 1"), [(BUNDLE, 1, "網羅")])
         self.assertEqual(self.swap(BUNDLE, "の 1、4", "の 1、2、4"), [(BUNDLE, 7, "網羅")])
+        second = "の 1、4、`quality.lint-format` の 2"
+        self.assertEqual(self.swap(BUNDLE, "の 1、4", second), [(BUNDLE, 7, "網羅")])
+        self.assertEqual(self.swap(BUNDLE, "| ruff |", "| `quality.lint-format` の 2 |"), [])
         self.assertEqual(
             self.swap(SHARED, "## stack に依らない満たし方", "## 満たし方"), [(BUNDLE, 1, "網羅")]
         )
@@ -284,9 +332,17 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(
             self.swap(ENTRY, "`quality.lint-format`", "lint"), [(REQUIREMENT, 1, "引かれない文書")]
         )
+        # 表の外の文と、引く先でない欄に名前があっても、引いたことにならない。
+        elsewhere = GOOD[ENTRY].replace("`quality.lint-format`", "lint")
+        for text in (
+            elsewhere.replace("## 問い\n", "## 問い\n\n`quality.lint-format` を見る。\n"),
+            elsewhere.replace("| A1 |", "| A1 `quality.lint-format` |"),
+        ):
+            found = self.run_with({ENTRY: text})
+            self.assertEqual(found, [(REQUIREMENT, 1, "引かれない文書")])
         moved = (
             GOOD[ENTRY].replace("`quality.lint-format`", "lint")
-            + "\n| 同じ指摘が続く | `quality.lint-format` |\n"
+            + "\n| きっかけ | 開く所 |\n| --- | --- |\n| 同じ指摘が続く | `quality.lint-format` |\n"
         )
         self.assertEqual(self.run_with({ENTRY: moved}), [])
 
@@ -294,7 +350,9 @@ class CheckTest(unittest.TestCase):
 
     def test_guideline_shape(self) -> None:
         self.assertEqual(self.swap(GUIDE, "- 開くとき: 性質 `data`\n", ""), [(GUIDE, 1, "形")])
+        self.assertEqual(self.swap(GUIDE, "- 考え方: DP-1\n", ""), [(GUIDE, 1, "形")])
         self.assertEqual(self.swap(GUIDE, "   - 機械: ", "   - "), [(GUIDE, 8, "形")])
+        self.assertEqual(self.swap(GUIDE, "   - 機械: ", "   - 機械的に "), [(GUIDE, 8, "形")])
         self.assertEqual(self.swap(GUIDE, "   - test: ", "   - tests: "), [(GUIDE, 10, "形")])
 
     def test_rules_must_end_near_the_top(self) -> None:
@@ -356,7 +414,7 @@ class MainTest(unittest.TestCase):
             file.write("[x](none.md)\n")
         code, output = self.run_main()
         self.assertEqual(code, 1)
-        self.assertIn(f"{INDEX}:7: [link] none.md の先に file が無い。", output)
+        self.assertIn(f"{INDEX}:9: [link] none.md の先に file が無い。", output)
 
     def test_deleted_and_ignored_files_are_skipped(self) -> None:
         self.init(
