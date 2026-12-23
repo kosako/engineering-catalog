@@ -44,16 +44,17 @@ python-uv の入力 `pytest-args` は、この約束より前に公開した例�
 
 `ci.yml` は product の file である。template は最初の 1 回だけ置き、後の版では触らない。守りの直しが要る版では、release の説明に手で直すことを書く。
 
-## 今ある CI に合わせるとき
+## 今ある CI と並べるとき
 
-自分の `ci.yml` に template の `on`、`permissions`、`concurrency`、job `test` を写した後、次を見る。
+template の `ci.yml` を、自分の workflow と混ぜずに隣へ置く。自分の job が動く条件は変わらない。置いた後、自分の workflow を次のように直す。
 
-- `on` の `pull_request` に、`paths` や `branches` の絞り込みを付けない。走らなかった PR では、必須の check が
-  [待ちのまま残り、merge できない](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)。
-- 自分にも job `test` があれば、その lint、型、test の step を、部品を呼ぶ step に替える。`name:` は check の名前を変えるので消す。
-  `if:` も消す。飛ばされた job は、必須の check では成功になるため。
-- DB の server が要る test は、別の名前の job に分ける。ほかの job のうち、部品と同じ検査をするものは消す。
-- 残す job は、[ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 2、3、4 に合わせる。
+1. `name:` が `CI` なら、別の名前にする。同じだと `concurrency` の group が重なり、片方の run がもう片方を取り消す。
+2. 部品と同じ検査をする job は消し、`test` という名前の job を残さない。DB の server が要る test は、別の名前の job にする。
+3. `test` を `needs:` で待つ job (配備など) は、`main` への push で動くなら `ci.yml` へ移し、`if:` に条件を書く。tag の push のように
+   `ci.yml` に無い条件で動くなら残し、待つ test も別の名前で残す。
+4. `ci.yml` の job `test` には、`if:` も `needs:` も付けない。飛ばされた job は、[必須の check では成功になる](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)ため。
+5. 残す job は、[ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 2、3、4 に合わせる。
+6. 消した job が必須の check に入っていれば、GitHub の設定で `test` に入れ替える。入れ替えるまで、その check は待ちのまま残る。
 
 ## stack がまだ無いとき
 

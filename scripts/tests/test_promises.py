@@ -138,6 +138,7 @@ class TemplateTest(unittest.TestCase):
                 render(template, product)
                 self.check_ci(product / ".github/workflows/ci.yml", template + "-ci")
                 self.check_dependabot(load(product / ".github/dependabot.yml"), template)
+                self.check_answers(load(product / ".copier-answers.yml"), template)
 
     def check_ci(self, path: Path, component: str) -> None:
         ci = load(path)
@@ -174,6 +175,9 @@ class TemplateTest(unittest.TestCase):
         updates = {update["package-ecosystem"]: update for update in config["updates"]}
         self.assertEqual(set(updates), ECOSYSTEMS[template])
         for update in updates.values():
+            # 知らない key は、更新を止める設定かもしれないので許さない。
+            keys = {"package-ecosystem", "directory", "schedule", "cooldown", "groups"}
+            self.assertEqual(set(update), keys)
             self.assertEqual(update["directory"], "/")
             self.assertIn(update["schedule"]["interval"], {"weekly", "monthly"})
             self.assertEqual(update["cooldown"], {"default-days": 7})
@@ -184,6 +188,10 @@ class TemplateTest(unittest.TestCase):
                     "security": {"applies-to": "security-updates", "patterns": ["*"]},
                 },
             )
+
+    def check_answers(self, answers: Any, template: str) -> None:
+        self.assertEqual(answers["template"], template)
+        self.assertRegex(answers["_commit"], r"^v[0-9]")
 
     def test_update_from_v0_3_0(self) -> None:
         # v0.3.0 は ci.yml を template が書く形だった。何も変えていない repo でも、ci.yml を消さない。pin を先に上げ、自分の
@@ -211,11 +219,9 @@ class TemplateTest(unittest.TestCase):
 
         self.assertEqual([path.name for path in workflows.iterdir()], [name])
         self.assertEqual((workflows / name).read_text(encoding="utf-8"), before + own)
-        recorded = load(product / ".copier-answers.yml")
-        self.assertEqual(recorded["template"], "python-uv")
-        self.assertNotEqual(recorded["_commit"], "v0.3.0")
+        self.check_answers(load(product / ".copier-answers.yml"), "python-uv")
+        self.assertIn(".copier-answers.yml", git(product, "diff", "--name-only"))
         changed = {line[3:] for line in git(product, "status", "--porcelain").splitlines()}
-        self.assertIn(".copier-answers.yml", changed)
         self.assertLessEqual(
             changed, {".copier-answers.yml", ".github/dependabot.yml", "ruff-base.toml"}
         )
