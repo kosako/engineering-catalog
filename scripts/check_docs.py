@@ -352,7 +352,7 @@ def check_links(docs: Docs) -> Found:
     for f, text in docs.files.items():
         page = docs.pages.get(f)
         for n in page.definitions if page else []:
-            yield f, n, "`[x]: 先` の形で書いている。`[x](先)` の形に直す"
+            yield f, n, "`[x]: 先` の形で書いている。link は `[x](先)` に直し、脚注は文の中に書く"
         for n, line in page.words if page else []:
             if "[^" in line:
                 yield f, n, "脚注を使っている。文の中に書く"

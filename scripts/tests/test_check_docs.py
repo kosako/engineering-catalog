@@ -327,6 +327,14 @@ class CheckTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [])
 
+    def test_footnote_says_how_to_fix(self) -> None:
+        """定義に空白があるかで parser の読み方は変わるが、どちらも同じ直し方を示す。"""
+        for note in ("詳しい説明。", "Python の例。"):
+            with self.subTest(note=note):
+                text = GOOD[INDEX] + f"\n本文[^1]。\n\n[^1]: {note}\n"
+                messages = [f.message for f in check_docs.check(GOOD | {INDEX: text})]
+                self.assertTrue(any("文の中に書く" in message for message in messages), messages)
+
     def test_line_after_a_nested_code_block_is_checked(self) -> None:
         for block in (
             "~~~md\n> ~~~sh\n~~~",
