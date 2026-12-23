@@ -283,6 +283,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.add(path, f"# {url}#古い見出し"), [(path, 1, "link")])
         self.assertEqual(self.add(path, f"# <{url}>、{url}。"), [])
         self.assertEqual(self.add(path, f"# <{url}_>"), [(path, 1, "link")])
+        self.assertEqual(self.add(path, f"# <{url}>。<{url}>、"), [])
+        self.assertEqual(self.add(path, f"# <{url}。>"), [(path, 1, "link")])
 
     def test_good_links(self) -> None:
         own = "https://github.com/kosako/engineering-catalog/blob/" + "main/"
@@ -316,6 +318,8 @@ class CheckTest(unittest.TestCase):
             "- 1. [a]: <principles.md>",
             "[`a`]: principles.md",
             "[^1]: 注",
+            "[^1]: Python の例。",
+            "本文[^1]。",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [(INDEX, 1, "link")])

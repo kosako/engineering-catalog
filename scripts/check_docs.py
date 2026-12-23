@@ -87,8 +87,10 @@ GUIDE_HEAD, GUIDE_ITEMS, QUESTIONS = 50, 10, 25
 
 PARSER = MarkdownIt("commonmark").enable("table")
 OUTSIDE = r"agent-tools|production レール"
-# URL は、空白、括弧、引用の印、読点か句点で終わる。括弧の対応は見ない。
-URL = re.compile(r"[a-z][a-z0-9+.-]*://[^\s<>()\[\]\"'`|。、「」（）]+")
+# URL は、空白、括弧、引用の印、読点か句点で終わる。<> で囲んだものは > で終わる。括弧の対応は見ない。
+URL = re.compile(
+    r"(?<=<)[a-z][a-z0-9+.-]*://[^\s<>]+|[a-z][a-z0-9+.-]*://[^\s<>()\[\]\"'`|。、「」（）]+"
+)
 OWN = "://github.com/kosako/"
 OWN_FILE = re.compile(
     r"https?://github\.com/kosako/engineering-catalog/(?:blob|tree)/([^/]+)/([^#?]+)[^#]*(?:#(.*))?"
@@ -161,7 +163,7 @@ class Page:
     def __init__(self, text: str) -> None:
         env: dict[str, Any] = {}
         tokens = PARSER.parse(text, env)
-        # 「[x]: 先」の形の行。参照形式の link の先と、脚注。
+        # 「[x]: 先」の形の行。
         self.definitions = [r["map"][0] + 1 for r in env.get("references", {}).values()]
         blocks = [t.map for t in tokens if t.type in ("fence", "code_block") and t.map]
         code = {n for start, end in blocks for n in range(start + 1, end + 1)}
@@ -350,7 +352,10 @@ def check_links(docs: Docs) -> Found:
     for f, text in docs.files.items():
         page = docs.pages.get(f)
         for n in page.definitions if page else []:
-            yield f, n, "`[x]: 先` の形で書いている。link は `[x](先)` に、脚注は文の中に直す"
+            yield f, n, "`[x]: 先` の形で書いている。`[x](先)` の形に直す"
+        for n, line in page.words if page else []:
+            if "[^" in line:
+                yield f, n, "脚注を使っている。文の中に書く"
         found = list(docs.resolve(f, [*page.links, *page.images])) if page else []
         for n, line in page.words if page else enumerate(text.splitlines(), 1):
             own = own_files(line)
