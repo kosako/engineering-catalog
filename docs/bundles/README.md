@@ -88,6 +88,7 @@ AI agent への指示は、product の root の `AGENTS.md` を正本にする�
 - 20 行を目安にする。(判断) 毎回全部が読まれ、[長いほど守られにくい](https://code.claude.com/docs/en/memory) ため。
 - 例外を許さない決まりは、文でなく CI に置く。指示の file は [強制ではない](https://code.claude.com/docs/en/memory) ため。
 - 確かめる command は CI と同じ検査にする。(判断) agent が通した変更が、CI で落ちるのを減らすため。
+- まだ無い repo では、当てはまる行だけで作る。部品を入れる PR と上げる PR は、それを待たない。(判断) どちらも `AGENTS.md` が無くても動くため。
 
 形の決まった欄は無い ([AGENTS.md](https://agents.md/))。例は次のとおりである。
 
