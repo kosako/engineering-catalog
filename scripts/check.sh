@@ -10,8 +10,7 @@ cd "$(dirname "$0")/.." || exit 2
 token=${GH_TOKEN:-}
 unset GH_TOKEN
 
-# markdown-it-py は、要求の文書を読む検査とその test が使う。
-run=(uv run --locked --with markdown-it-py==4.2.0 --)
+run=(uv run --locked --)
 failed=()
 
 check() {

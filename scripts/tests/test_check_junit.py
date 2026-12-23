@@ -50,9 +50,19 @@ class CheckJunitTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("0 件", out)
 
-    def test_node_test_empty_describe_is_a_known_limit(self) -> None:
-        # test が 1 件ある形と見分けられないので、合格になる。
-        self.assertEqual(run(FIXTURES / "node-test-empty-describe.xml"), (0, ""))
+    def test_node_test_empty_describe(self) -> None:
+        code, out = run(FIXTURES / "node-test-empty-describe.xml")
+        self.assertEqual(code, 1)
+        self.assertIn("0 件", out)
+
+    def test_pytest_that_only_plans(self) -> None:
+        code, out = run(FIXTURES / "pytest-setup-only.xml")
+        self.assertEqual(code, 1)
+        self.assertIn("0 件", out)
+
+    def test_pytest_doctest_file(self) -> None:
+        # doctest は、file の名前を test の名前にする。node:test の file の行とは分ける。
+        self.assertEqual(run(FIXTURES / "pytest-doctest.xml"), (0, ""))
 
     def test_unreadable(self) -> None:
         unknown, multibyte = (f'<?xml version="1.0" encoding="{e}"?><a/>' for e in ("foo", "cp932"))
@@ -66,11 +76,11 @@ class CheckJunitTest(unittest.TestCase):
     def test_file_as_testcase_is_not_a_test(self) -> None:
         for name in ("/repo/test/a.test.js", "test/a.test.js", "a.test.js"):
             with self.subTest(name=name):
-                case = f'<testcase name="{name}" file="/repo/test/a.test.js"/>'
+                case = f'<testcase name="{name}" classname="test" file="/repo/test/a.test.js"/>'
                 self.assertEqual(self.run_text(f"<testsuites>{case}</testsuites>")[0], 1)
 
     def test_name_that_only_ends_like_the_file(self) -> None:
-        case = '<testcase name="s" file="/repo/test/a.test.js"/>'
+        case = '<testcase name="s" classname="test" file="/repo/test/a.test.js"/>'
         self.assertEqual(self.run_text(f"<testsuites>{case}</testsuites>")[0], 0)
 
 
