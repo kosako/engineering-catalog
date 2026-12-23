@@ -56,6 +56,7 @@ audit_rejects_broken_pins() {
   done
 }
 
+check "文書" "${run[@]}" python -I -B scripts/check_docs.py
 check "JSON" "${run[@]}" python -I -B scripts/self_check.py
 check "要求の文書" "${run[@]}" python -I -B scripts/check_requirements.py
 check "test" "${run[@]}" python -I -B -m unittest discover -s scripts/tests
