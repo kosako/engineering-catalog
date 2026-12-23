@@ -37,6 +37,8 @@ class CheckJunitTest(unittest.TestCase):
             "node-test-diagnostic.xml",  # test が "pass 0" という comment を出す
             "node-test-skip-named-like-file.xml",
             "node-test-describe-named-like-file.xml",
+            "node-test-in-describe-named-like-file.xml",
+            "node-test-parent-ran-children-skipped.xml",
             "node-test-nested.xml",  # 入れ子の describe と、test の無い file
             "vitest.xml",
         ):
@@ -51,6 +53,7 @@ class CheckJunitTest(unittest.TestCase):
             ("node-test-empty-file.xml", 1, 0),
             ("node-test-empty-describe.xml", 1, 0),
             ("node-test-empty-describe-with-skip.xml", 2, 1),
+            ("node-test-describe-children-skipped.xml", 1, 1),
         ):
             with self.subTest(name=name):
                 code, out = run(FIXTURES / name)
