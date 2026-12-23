@@ -28,18 +28,18 @@ production の software を作るための、決め方の文書と、CI の部�
 repo 全体で 1 つの版を、git の tag で付ける。文書も部品も template も、採用した tag のものを使う。更新は、product の
 Dependabot が部品の pin の PR で届ける。何が変わり、何を直せばよいかは、GitHub の release の説明にある。
 
-| 約束する。変えるときは minor を上げ、release の説明の頭に書く | 約束しない。断りなく変える |
+| 約束する。変えるときは、release の説明の頭に書く | 約束しない。断りなく変える |
 | --- | --- |
 | 部品の path、入力の名前と値と既定、product に求めるもの (node-npm では [script 4 つの名前](docs/bundles/node-npm.md#部品が呼ぶ-script)、環境変数 `JUNIT_FILE`、`devEngines.runtime`) | 部品の step の順、文言、log |
 | check の名前 `test`、artifact の名前と期間 | JUnit XML の中の、件数の属性 |
 | template の質問の名前と、答えの意味 | template の comment |
 | 要求の ID と条件の番号、`DP-n`、性質の ID、指針の ID、技術の ID | 指針の「守ること」の番号、問いの番号、文の言い回し |
 | 記録の file の `schema_version: 1` の形 | `docs/product.md` の書き方の細目 |
-| 見出し「型の検査を始める」「検査を見送る」「記録の file の形」「外すときの記録の置き場」 | ほかの見出し、`scripts/`、`tests/`、この repo の CI |
+| 見出し「型の検査を始める」「検査を見送る」「記録の file の形」「外すときの記録の置き場」と、要求の文書の 5 つの節の見出し | ほかの見出し、`scripts/`、`tests/`、この repo の CI |
 
-- 今は `0.x` で出す。product の CI が新しく落ちうる変更も minor で出し、落ちる場合と直し方を release の説明の頭に書く。
-- `1.0.0` からは、CI が新しく落ちうる変更と、約束を壊す変更を major にする。入力や部品を足すだけなら minor、結果が
-  変わらない直しは patch にする。
+- 約束を壊す変更と、product の CI が新しく落ちうる変更は、今の `0.x` では minor、`1.0.0` からは major で出す。落ちる場合と
+  直し方も、release の説明の頭に書く。
+- 今の呼び方のまま動く、入力や部品の追加は minor、結果が変わらない直しは patch にする。
 - 条件と部品が変わらない文章の直しでは、tag を切らない。出した tag は、消さず、動かさない。
 
 ## License

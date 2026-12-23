@@ -6,7 +6,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 
 ## 変えるものから引く
 
-当たる行の文書を開き、先頭の「守ること」だけを読めば判断を始められる。複数の行に当たれば、全部を開く。
+当たる行の文書を全部開き、先頭の「守ること」から読む。性質で増える決まりがあるので、答える前に「省く、足す」まで読む。
 
 | 変えるもの | 開く所 |
 | --- | --- |
@@ -24,7 +24,8 @@ product の設計を決める前か変える前と、本番に出す前に開く
 ## 答えの形
 
 設計を確かめたら、次のどれかで答える。文書に無いことは「ここでは決めない」と答え、一般論で埋めない。
-変えにくい決定なら、product の `docs/product.md` の「決めたこと」か「まだ決めないこと」に 1 行足す。file が無ければ、[下の見本](#product-の-1-枚の形)から作る。
+変えにくい決定なら、product の `docs/product.md` の「決めたこと」か「まだ決めないこと」に 1 行足す。
+技術の選定だけは、[選定の記録](technologies/README.md#選定の記録の形)に書く。`docs/product.md` が無ければ、[下の見本](#product-の-1-枚の形)から作る。
 
 | 答え | 書くこと |
 | --- | --- |
@@ -38,13 +39,14 @@ product の設計を決める前か変える前と、本番に出す前に開く
 
 1. [product の性質](requirements/README.md#product-の性質)の表で、当たる性質を選ぶ。
 2. A の 9 問に答える。B から I は、当たる性質の 2 問だけに答える。答えは「はい」「まだ」「やらない」「当てはまらない」から選ぶ。
-   順に、根拠、Issue、理由と見直すきっかけ、無い性質か事実を添える。設定や鍵を持たない product なら、A6 や A7 は「当てはまらない」になる。
+   順に、根拠、Issue、理由と見直すきっかけ、無い性質か事実を添える。例えば、設定の無い product の A6 は「当てはまらない」になる。
+   A7 は鍵と account を別々に見て、両方とも無いときだけ「当てはまらない」にする。
 3. 答えを product の `docs/product.md` に書く。形は[下の見本](#product-の-1-枚の形)にある。
 
 | 番号 | 問い | 根拠に見せるもの | 引く先 |
 | --- | --- | --- | --- |
 | A1 | 誰が何のために使い、止まると何が困り、やめるときに何を消して何を返すか | 記録: `docs/product.md` の「前提」 | [`product.experience`](guidelines/product.experience.md#1-枚に書く) |
-| A2 | 変更は、lint、型、test、CI の守りを通ってから入るか | 機械: 直近の merge の CI の run | 要求 [`quality.lint-format`](requirements/quality.lint-format.md)、[`quality.type-check`](requirements/quality.type-check.md)、[`testing.ci-test-evidence`](requirements/testing.ci-test-evidence.md)、[`ci.hardened-workflow`](requirements/ci.hardened-workflow.md)、[`deps.update-automation`](requirements/deps.update-automation.md)。test の書き方は [`testing.writing-tests`](guidelines/testing.writing-tests.md) |
+| A2 | 変更は、lint、型、test、CI の守りを通ってから入るか | 機械: 直近の merge の CI の run。review: workflow と更新の設定を、各要求の「確かめ方」で見る | 要求 [`quality.lint-format`](requirements/quality.lint-format.md)、[`quality.type-check`](requirements/quality.type-check.md)、[`testing.ci-test-evidence`](requirements/testing.ci-test-evidence.md)、[`ci.hardened-workflow`](requirements/ci.hardened-workflow.md)、[`deps.update-automation`](requirements/deps.update-automation.md)。test の書き方は [`testing.writing-tests`](guidelines/testing.writing-tests.md) |
 | A3 | 同じ commit から、別の machine で同じものを作れるか | 機械: lock と言語の版の file があり、CI が同じ command で通る | [組み合わせの約束](bundles/README.md#組み合わせの約束) |
 | A4 | 本番と同じ作り方、同じ条件で 1 回動かしたか | 記録: 動かした日、commit、見た範囲 | [`testing.real-conditions`](guidelines/testing.real-conditions.md#起動の環境) |
 | A5 | 1 つ前の版に戻したことがあるか。戻せない変更はどれか | 記録: 戻した日と手順 | [`ops.running`](guidelines/ops.running.md#出す戻す) |
@@ -70,8 +72,8 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | I2 `llm` | model か prompt を替える前に、比べる例があるか | 記録: 例の file と、前の結果 | [`llm.product`](guidelines/llm.product.md#版と評価) |
 
 - 出してよいかは、product の人が決める。「まだ」を残して出すなら、その理由を 1 行書く。点数は付けない。
-- public な repo では、守りの抜けになる「まだ」と「やらない」 (A7、C2、D1、D2 など) を書かず、手元に残す。
-- 問いは 25 を上限にする。(判断) 足すときは 1 つ外し、足す理由になった失敗を変更の説明に書く。
+- 守りの抜けになる「まだ」と「やらない」は、repo に書かず手元に残す。A2 の CI と依存の更新、A7、C2、D1、D2 などが当たる。
+  private な repo でも同じにする ([外すときの記録の置き場](requirements/README.md#外すときの記録の置き場))。
 
 ## 出した後のきっかけ
 
@@ -106,18 +108,16 @@ product の repo に `docs/product.md` を作り、次をコピーして埋め�
 ## 性質
 data, external
 
-## 答え
+## 答え (engineering-catalog v0.4.0 の問い、2027-01-15)
 | 問い | 答え | 根拠 |
 | --- | --- | --- |
 | A1 | はい | 上の「前提」 |
-| A5 | まだ | #12 |
-| B2 | やらない | 作り直せるので版を上げない。data が 1 年分を超えたら見直す |
+| A5 | やらない | 使うのは自分だけで、直して出し直す方が早い。ほかの人が使い始めたら見直す |
+| B1 | まだ | #12 |
 
-## 決めたこと
+## 決めたこと (技術の選定は `.github/engineering-catalog.yaml`)
 | 決めたこと | 理由 | 捨てた案 |
 | --- | --- | --- |
-
-技術の選定は `.github/engineering-catalog.yaml` にある。
 
 ## まだ決めないこと
 | 決めていないこと | 何が分かれば決まるか | いつまでに | それまでの形 | きっかけが来ないときの既定 |
