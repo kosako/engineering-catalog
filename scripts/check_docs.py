@@ -84,7 +84,9 @@ GUIDE_HEAD, GUIDE_ITEMS, QUESTIONS = 50, 10, 25
 
 OUTSIDE = r"agent-tools|production レール"
 LINK = re.compile(r"\]\(<?([^)\s>]+)[^)]*\)")
-REFERENCE_LINK = re.compile(r" {0,3}\[(?!\^)[^\]]+\]:")
+REFERENCE_LINK = re.compile(r"\[(?!\^)[^\]]+\]:")
+# code block の始まりと終わり。引用と箇条書きの中にも置ける。
+FENCE = re.compile(r"(?:[\s>]|[-*+] |\d+[.)] )*(`{3,}|~{3,})(.*)")
 # URL は、空白、括弧、引用の印、読点か句点で終わる。括弧の対応は見ない。
 URL = re.compile(r"[a-z][a-z0-9+.-]*://[^\s<>()\[\]\"'`|。、「」（）]+")
 OWN = "://github.com/kosako/"
@@ -139,12 +141,12 @@ def prose(text: str) -> Lines:
     """行の番号と文。code block の中は空の行にする。"""
     out, fence = [], ""
     for n, line in enumerate(text.splitlines(), 1):
-        mark = re.match(r"\s*(`{3,}|~{3,})", line)
+        mark = FENCE.match(line)
         if fence:
-            if mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
                 fence = ""
             line = ""
-        elif mark:
+        elif mark and "`" not in mark[2]:
             fence, line = mark[1], ""
         out.append((n, line))
     return out
@@ -334,7 +336,7 @@ def check_links(docs: Docs) -> Found:
         if f in docs.markdown:
             found = [(n, *link) for n, line in prose(text) for link in docs.links(f, line)]
             for n, line in prose(text):
-                if REFERENCE_LINK.match(line):
+                if REFERENCE_LINK.search(re.sub(r"`[^`]*`", "", line)):
                     yield f, n, "link を `[x]: 先` の形で書いている。`[x](先)` の形に直す"
         for n, line in enumerate(text.splitlines(), 1):
             own = own_files(line)

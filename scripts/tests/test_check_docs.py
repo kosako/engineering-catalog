@@ -259,6 +259,9 @@ class CheckTest(unittest.TestCase):
             '[x](none.md "題名")',
             "[x]: none.md",
             "[x]: principles.md",
+            "> [x]: principles.md",
+            "- 1. [x]: principles.md",
+            "```code``` [x](none.md)",
             f"[x]: <{own}docs/principles.md>",
             own + "docs/none.md",
             own + "docs/principles.md#無い見出し",
@@ -293,11 +296,19 @@ class CheckTest(unittest.TestCase):
             " ## 字下げした題\n\n[x](#字下げした題)",
             "```md\n[題名](URL)\n```",
             "```md\n[x]: none.md\n```",
+            "> ```md\n> [x]: none.md\n> ```",
+            "- ```md\n  [x](none.md)\n  ```\n\n[x](principles.md)",
+            "`[x]: 先` と [x](principles.md): 説明",
             "[^1]: 注",
             "`[題名](URL)`",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [])
+
+    def test_line_after_a_nested_code_block_is_checked(self) -> None:
+        for block in ("> ```\n> a\n> ```", "- ```\n  a\n  ```", "1. ~~~\n   a\n   ~~~"):
+            with self.subTest(block=block):
+                self.assertEqual(self.add(INDEX, f"{block}\n[x](none.md)"), [(INDEX, 4, "link")])
 
     def test_heading_in_code_block_is_not_an_anchor(self) -> None:
         self.assertEqual(self.add(INDEX, "```md\n## 例\n```\n[x](#例)"), [(INDEX, 4, "link")])
