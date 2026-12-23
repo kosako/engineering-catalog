@@ -27,8 +27,10 @@ LLM は間違え、読んだ文に騙される。騙されない LLM を探さ�
    - 記録: 見本の file と、最初の結果がある。替えたときは、前と後の結果を並べた記録がある。
 8. LLM が使えないときの動きを決める。全件が失敗した回を、成功に数えない。(見た 2)
    - test: 全部の呼び出しを失敗させると、product の残りは動き、その回は失敗になる。
-9. model は、中身が固定された ID で指定し、終わる日を調べて書く。
-   - 記録: ID と、終わる日か「未発表」と、調べた日がある。
+9. model は名指しする。CLI や agent を通して呼ぶときも、道具の既定に任せない。中身が固定された ID があればそれを使い、終わる日を調べて書く。
+   - test: LLM を呼ぶ経路のどれでも (予備と、結果を見直す呼び出しも)、model の指定を空にすると、呼ぶ前に失敗する。
+     指定した ID が、要求か、CLI の引数か、product が渡す設定に入る。
+   - 記録: ID か、固定できない名前かと、終わる日か「未発表」と、調べた日がある。
 10. AI が作ったことと、間違いうることを、使う人に見せる。
     - review: 結果を見る所で、その 2 つが分かる。
 
@@ -58,7 +60,11 @@ product で見たのは、model を替える前と後の出力を並べ、人が
 始める時期を「初めて替えるとき」にすると遅い。前の model が終わった後では、替える前の結果を取り直せない。見本と結果は最初に置き、比べる道具は、手で見比べられなくなってから作る。(判断)
 
 prompt、出力の形、道具の定義、model の ID は、それを使う code と同じ repo に置き、同じ変更で review する。版は、書き換えない file の名前か commit で表す。(判断)
-新しい版へ自動で移る別名は、本番で使わない。見本で比べる前に、中身が替わるためである。(判断) 固定した ID でも、周りの仕組みの更新で動きが少し変わることはある。
+固定された ID があるなら、新しい版へ自動で移る別名は、本番で使わない。見本で比べる前に、中身が替わるためである。(判断) 固定した ID でも、周りの仕組みの更新で動きが少し変わることはある。
+固定された ID を出していない service では、名前で指定し、「固定できない」と記録に書く。資料で分からないときも、同じに書く。(判断)
+
+CLI や agent の既定は、道具の版だけでなく、account によっても変わる。版を控えても、どの model が書いたかは分からない。
+既定に任せ、残した結果に model の名前が無かった例がある。(見た 1)
 
 替えるときは、次を並べる。ID だけを替える変更でも、4 行とも見る。
 
@@ -76,7 +82,7 @@ prompt、出力の形、道具の定義、model の ID は、それを使う cod
 
 | 項目 | 使うとき |
 | --- | --- |
-| model の ID | 替えた後に、前の結果を見分ける |
+| model の ID。応答に名前があればその値、無ければ頼んだ値 | 替えた後に、前の結果を見分ける |
 | prompt の版 | おかしな結果から、使った文にたどる |
 | 終わり方 (完了、拒否、途中で切れた、形が合わない) | 拒否や途中切れが増えたことに気づく |
 | 使った量 | 費用の増えた機能を見つける |
@@ -151,6 +157,7 @@ LLM の機能だけを止める設定を持ち、どうなったら止めるか�
 - [OpenAI: Prompting](https://developers.openai.com/api/docs/guides/prompting): prompt を code と同じ変更で review すること
 - [Claude: Stop reasons and fallback](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons): 拒否と途中切れが、成功の応答として返る例、拒否で切り替えるよう薦める側
 - [Claude: Structured outputs on later models](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/later-models): 入力に無い値を作ることがあること
+- Codex の [Models](https://learn.chatgpt.com/docs/models)、[Changelog](https://learn.chatgpt.com/docs/changelog): CLI でも model を名指しできること、名指ししないときの既定が account によって変わること
 - [Claude: Model IDs and versioning](https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions): 固定された ID と別名の違い、固定しても動きが少し変わること
 - [Claude: API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention): 保持の期間が model によって違うこと、学習に使う条件
 - [Claude: Task budgets](https://platform.claude.com/docs/en/build-with-claude/task-budgets): LLM に伝える目安が、強制ではない例
