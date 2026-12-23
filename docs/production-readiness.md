@@ -66,8 +66,8 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | A9 | 変えにくいのに決めていないことに、5 つの欄が全部あるか。期日を過ぎたものは無いか | 記録: どの行も 5 欄が埋まり、期日を過ぎていない「まだ決めないこと」の表。1 つも無ければ「無し」と書いた 1 行 | [`design.boundaries`](guidelines/design.boundaries.md#決めたことと決めていないこと) |
 | B1 `data` | backup から、本番とは別の DB か directory に戻し、中身を照合したか | 記録: 戻した日、件数と中身が元と一致したこと、かかった時間と失った量。時間も量も、決めた値に収まっている | [`data.lifecycle`](guidelines/data.lifecycle.md#戻す) |
 | B2 `data` | 1 つ前の版の data から上げられ、code と schema の版が合わなければ、書く前に止まるか | test: 前の版の data から上がる。動けない schema では、何も書かずに止まる | [`data.lifecycle`](guidelines/data.lifecycle.md#変える) |
-| C1 `people` | 何を、何のために、いつまで持ち、どこへ送り、どう消すか | 記録: data の種類ごとに、目的、置き場、渡す先、いつ何が消すかを書いた表。test: 期限を過ぎた行が、コピーと索引と派生からも消える | [`data.lifecycle`](guidelines/data.lifecycle.md#消す) |
-| C2 `people` | 漏れたとき、誰に、何を、いつまでに知らせるか | 記録: 知らせる相手、中身、期限と、調べた日 | [`security.product`](guidelines/security.product.md#漏れと脆弱性) |
+| C1 `people` | 何を、何のために、いつまで持ち、どこへ送り、どう消すか | 記録: data の種類ごとに、目的、置き場、渡す先、いつ何が消すかを書いた表。公開の物なら、元が消えたときの扱いも書く。test: 期限を過ぎた行が、コピーと索引と派生からも消える | [`data.lifecycle`](guidelines/data.lifecycle.md#消す) |
+| C2 `people` | 漏れたとき、誰に、何を、いつまでに知らせるか | 記録: 知らせる相手、中身、期限と、調べた日。公開の物だけで、相手が無ければ、「無い」と、調べた日 | [`security.product`](guidelines/security.product.md#漏れと脆弱性) |
 | D1 `network` | どの入口を誰が通れるかを、受け取る側で毎回見ているか | test: 入口ごとに、通してよい人は通り、ほかの人の送った物は、断られるか捨てられる。自分以外も使うなら、data の ID を受ける入口では他人の data の ID を、変更する入口では読むだけの人も渡し、断られる | [`security.product`](guidelines/security.product.md#公開する入口)、[`design.auth-boundary`](guidelines/design.auth-boundary.md) |
 | D2 `network` | 守る物、入口、越えられたら困る境目を書いたか | 記録: 4 つの答え、守る物、入口とそこに届く人、境目、書いた日がある 1 枚 | [`security.product`](guidelines/security.product.md#脅威を-1-枚に書く) |
 | E1 `unattended` | 期限までに成功しなかったことを、その仕事が止まっても動く仕組みが知らせるか | 記録: 仕事をわざと止めるか、実際に止まって、知らせが届いた日 | [`ops.running`](guidelines/ops.running.md#気づく) |
