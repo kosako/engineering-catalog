@@ -161,6 +161,8 @@ class CheckTest(unittest.TestCase):
             (GUIDE, "入口の問い A1 に答える"),
             (GUIDE, "[組み合わせ](../bundles/)"),
             (GUIDE, "`../technologies/README.md` を見る"),
+            (PRINCIPLES, "`./requirements/README.md` を見る"),
+            (PRINCIPLES, "`requirements/README.md` を見る"),
             (GUIDE, f"[目次]({url})"),
             (GUIDE, "copier.yml を直す"),
             (GUIDE, "python-uvの例"),
@@ -360,6 +362,10 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(set(found), {(BUNDLE, 7, "網羅"), (BUNDLE, 1, "網羅")})
         self.assertIn((SHARED, 7, "網羅"), self.swap(SHARED, "`quality.lint-format` の 2", "全部"))
 
+    def test_removed_condition_leaves_the_table(self) -> None:
+        self.assertEqual(self.swap(BUNDLE, "の 1、4", "の 1、3、4"), [(BUNDLE, 7, "網羅")])
+        self.assertEqual(self.add(INDEX, "`quality.lint-format` の 3 は外した"), [])
+
     def test_how_to_check_lists_every_condition(self) -> None:
         for old, new in (("| 2 | 部品 |\n", ""), ("| 2 |", "| 1 |"), ("| 2 |", "| 9 |")):
             with self.subTest(old=old, new=new):
@@ -402,7 +408,11 @@ class CheckTest(unittest.TestCase):
     def test_guideline_shape(self) -> None:
         self.assertEqual(self.swap(GUIDE, "- 開くとき: 性質 `data`\n", ""), [(GUIDE, 1, "形")])
         self.assertEqual(self.swap(GUIDE, "- 考え方: DP-1\n", ""), [(GUIDE, 1, "形")])
-        self.assertEqual(self.swap(GUIDE, "- 考え方: DP-1", "- 考え方: "), [(GUIDE, 1, "形")])
+        for value in ("", "DP-1O", "DP-1 と DP-1", "DP-1、"):
+            with self.subTest(value=value):
+                found = self.swap(GUIDE, "- 考え方: DP-1", f"- 考え方: {value}")
+                self.assertEqual(found, [(GUIDE, 1, "形")])
+        self.assertEqual(self.swap(GUIDE, "- 考え方: DP-1", "- 考え方: DP-1、DP-1"), [])
         self.assertEqual(
             self.swap(GUIDE, "- 開くとき: 性質 `data`", "- 開くとき: "), [(GUIDE, 1, "形")]
         )

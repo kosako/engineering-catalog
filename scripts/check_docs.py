@@ -269,9 +269,11 @@ def check_direction(docs: Docs) -> Found:
             targets |= {unquote(m[2]).rstrip("/") for m in OWN_URL.finditer(line)}
             rest = OWN_URL.sub("", LINK.sub("]", line))
             for path in (m[0].rstrip("./") for m in PATH.finditer(rest)):
-                base = posixpath.dirname(f) if path.startswith("../") else ""
-                to = posixpath.normpath(posixpath.join(base, path))
-                targets |= {to} if base or names_file(to) else set()
+                # root から見て無い path は、文書の directory から見る。
+                to = posixpath.normpath(path)
+                if "/" in path and to not in docs.known:
+                    to = posixpath.normpath(posixpath.join(posixpath.dirname(f), path))
+                targets |= {to} if names_file(to) else set()
             targets |= docs.named(rest)
             for to in sorted(t for t in targets & docs.known if (layer(t) or 6) > own):
                 yield f, n, f"層 {own} から層 {layer(to) or 6} の {to} を指す。消すか外側へ移す"
@@ -376,7 +378,10 @@ def check_coverage(docs: Docs) -> Found:
         for n, row in table:
             m = CELL.fullmatch(row.get("条件", "").replace("`", ""))
             if m and (i := m[1] or m[2]) in docs.requirements:
-                cells[path] += [(i, int(number), n) for number in m[3].split("、")]
+                numbers = [int(number) for number in m[3].split("、")]
+                cells[path] += [(i, number, n) for number in numbers]
+                for number in sorted(docs.numbers[i].intersection(numbers).difference(active[i])):
+                    yield path, n, f"{i} の {number} は外した条件である。表から消す"
             else:
                 yield path, n, "条件の欄が「<要求の ID> の 1、2」の形でない。その形に直す"
     shared = cells.pop(BUNDLES)
@@ -414,9 +419,9 @@ def check_shape(docs: Docs) -> Found:
     """判断するときに読む分が指針の頭にあり、「守ること」の項目ごとに確認の種別がある。"""
     for f in docs.guidelines.values():
         head = docs.prose(f)[:GUIDE_HEAD]
-        for field, value in (("- 開くとき: ", r"\S"), ("- 考え方: ", r".*DP-\d")):
+        for field, value in (("- 開くとき: ", r"\S"), ("- 考え方: ", r"DP-\d+(?:、DP-\d+)*$")):
             if not any(re.match(field + value, line) for _, line in head):
-                yield f, 1, f"頭の {GUIDE_HEAD} 行に、中身のある「{field}」が無い。題の下に書く"
+                yield f, 1, f"頭の {GUIDE_HEAD} 行に、決まった形の「{field}」が無い。題の下に書く"
         rules = [(n, line) for n, line in docs.section(f, "守ること") if line.strip()]
         items = numbered(rules)
         if rules and rules[-1][0] > GUIDE_HEAD:
