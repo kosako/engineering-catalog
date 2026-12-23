@@ -27,7 +27,7 @@ product の設計を確かめに来たなら、[docs/production-readiness.md](do
 | 6 入口と検査 | ほかの全部 | どこから読むか、この repo が崩れていないか |
 
 - 名前を挙げてよいのは、同じ番号か小さい番号の層だけにする。path も、入口の問いのように外側が付けた番号も同じに扱う。
-- 組み合わせの名前は層 5 と 6 だけ、ほかの repo の名前は層 6 だけに書く。`scripts/check_docs.py` が例外なしで見る。
+- 組み合わせの名前は層 5 と 6 だけ、ほかの repo の名前は層 6 だけに書く。`scripts/check_docs.py` が見る。例外の一覧は作らない。
 - 組み合わせを増やすときは、文書、部品、template、見本 (`tests/fixtures/<名前>/`)、部品の test を足し、次を直す。`README.md`、`docs/README.md`、
   `docs/bundles/README.md`、`copier.yml`、`scripts/tests/test_promises.py`、`.github/` の `self-check.yml`、`repo-baseline.json`、`dependabot.yml`。
   層 1 から 4 は変えない。例外は、部品が満たすとある条件を満たさないとき。その要求の「今の状態」だけを直す。

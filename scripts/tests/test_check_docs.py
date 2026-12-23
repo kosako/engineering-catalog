@@ -185,6 +185,30 @@ class CheckTest(unittest.TestCase):
             with self.subTest(path=path, text=text):
                 self.assertEqual(self.add(path, text), [(path, 1, "向き")])
 
+    def test_direction_does_not_depend_on_markdown(self) -> None:
+        """同じ名前は、どの書き方の中でも 1 行に 1 件出る。"""
+        names = (
+            (PRINCIPLES, "docs/requirements/README.md"),
+            (PRINCIPLES, "requirements/README.md"),
+            (PRINCIPLES, "./requirements/"),
+            (PRINCIPLES, "../README.md"),
+            (PRINCIPLES, "production-readiness.md"),
+            (PRINCIPLES, "scripts/check.sh"),
+            (PRINCIPLES, "design.boundaries"),
+            (GUIDE, "../technologies/README.md"),
+            (GUIDE, "../../scripts/check.sh"),
+            (GUIDE, "python-uv"),
+            (BUNDLE, "./../../scripts/check.sh"),
+        )
+        forms = '{}|`{}`|_{}_|__{}__|**{}**|***{}***|({})|、{}。|{}.|"{}"|<!-- {} -->|    {}|- {}'
+        links = "[x]({})|[x](<{}>)|`[x]({})`|[x]: {}|[x]({}#a)|[{}](https://example.com/)"
+        fence = "```md\n{}\n```|~~~\n[x]: {}\n~~~|```md\n[x]({})\n```"
+        for path, name in names:
+            for form in f"{forms}|{links}|{fence}".split("|") + ["| a | {} |", "| a | `{}` |"]:
+                with self.subTest(path=path, name=name, form=form):
+                    found = [x for x in self.add(path, form.replace("{}", name)) if x[2] == "向き"]
+                    self.assertEqual(found, [(path, 1 + form.count("\n") // 2, "向き")])
+
     def test_allowed_names_are_not_direction_findings(self) -> None:
         for path, text in (
             (GUIDE, "[要求](../requirements/README.md)、DP-1、`docs/principles.md`"),
@@ -309,6 +333,9 @@ class CheckTest(unittest.TestCase):
             "DP-1O を見る",
             "DP-９９ を見る",
             "DP-1９ を見る",
+            "DP-１ を見る",
+            "DP-1Ｏ を見る",
+            "DP-Ｏ９ を見る",
             "性質 `data`、`none` のとき",
             "| J1 `none` | 問い |",
         ):
@@ -422,7 +449,16 @@ class CheckTest(unittest.TestCase):
     def test_guideline_shape(self) -> None:
         self.assertEqual(self.swap(GUIDE, "- 開くとき: 性質 `data`\n", ""), [(GUIDE, 1, "形")])
         self.assertEqual(self.swap(GUIDE, "- 考え方: DP-1\n", ""), [(GUIDE, 1, "形")])
-        for value in ("", "DP-1O", "DP-９９", "DP-1９", "DP-１", "DP-1 と DP-1", "DP-1、"):
+        for value in (
+            "",
+            "DP-1O",
+            "DP-９９",
+            "DP-1９",
+            "DP-１",
+            "DP-1Ｏ",
+            "DP-1 と DP-1",
+            "DP-1、",
+        ):
             with self.subTest(value=value):
                 found = self.swap(GUIDE, "- 考え方: DP-1", f"- 考え方: {value}")
                 self.assertIn((GUIDE, 1, "形"), found)

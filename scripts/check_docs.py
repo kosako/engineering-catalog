@@ -9,6 +9,9 @@
 
 表の「条件」と「番号」の欄は、決まった形だけを受け付ける。文の中は、書いてある名前と番号があるかだけを見て、
 並びや範囲の意味は読まない。文の良し悪しは review で見る。
+
+「向き」は Markdown を解釈しない。link、code、強調、code block のどこに書いても、同じ名前は同じに数える。
+数えないのは、product の repo にも同じ名前がある path (names_file を見る) と、ほかの host の URL だけにする。
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
+from unicodedata import normalize
 from urllib.parse import unquote
 
 # 層。文書と部品は、自分と同じか小さい番号の path だけを名指しする。"/" で終わる行は、その下の全部。
@@ -84,7 +88,9 @@ OWN_URL = re.compile(
     r"github\.com/kosako/engineering-catalog/(?:blob|tree)/"
     r"([^/\s]+)/([^\s)#\"'`>]+)(?:#([^\s)\"'`>]+))?"
 )
-PATH = re.compile(r"(?<![A-Za-z0-9_./-])[A-Za-z0-9_.][A-Za-z0-9_./-]*")
+# path に使う文字の並び。前に link の印 (「](」か「]: 」) があれば、それも取る。
+TOKEN = re.compile(r"(\]\(<?|\]: *)?(?<![A-Za-z0-9_./-])([A-Za-z0-9_.][A-Za-z0-9_./-]*)")
+PRINCIPLE = re.compile(r"(?<![A-Za-z0-9])DP-[A-Za-z]*[0-9][A-Za-z0-9]*")
 COUNTER = "[つ個本件行回枚章節段番種点問年月日桁]"
 QUESTION = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d+(?![A-Za-z0-9])")
 # 組み合わせの表の「条件」の欄。link か、link の無い ID に、番号を「、」で並べる。
@@ -239,20 +245,28 @@ class Docs:
                 to = posixpath.join(posixpath.dirname(path), to) if to else path
                 yield target, posixpath.normpath(to), fragment
 
-    def paths(self, f: str, token: str) -> set[str]:
-        """f の文の中の文字が指しうる path。root から見る。
+    def mentioned(self, f: str, line: str) -> set[str]:
+        """f の 1 行に名前のある、この repo の path。ID は、その文書の path にする。
 
-        「./」か「../」で始まるものと、root に無い名前は、f の directory からも見る。
+        Markdown としては読まない。path に使う文字の並びごとに、今ある名前と照らす。並びの端の _ は強調とみなす。
         """
-        token = token.rstrip(".")
-        if not token.strip("./"):
-            return set()
-        root = posixpath.normpath(token)
-        found = {root} if names_file(root) else set()
-        looks_like_path = "/" in token or "." in token
-        if token.startswith(("./", "../")) or (looks_like_path and root not in self.known):
-            found.add(posixpath.normpath(posixpath.join(posixpath.dirname(f), token)))
-        return found
+        line = unquote(line)
+        here = posixpath.dirname(f)
+        found = {m[2].rstrip("/") for m in OWN_URL.finditer(line)}
+        for m in TOKEN.finditer(line):
+            for token in (m[2], m[2].strip("_").rstrip(".")):
+                if not m[1] and not token.strip("./"):
+                    continue
+                root, near = posixpath.normpath(token), posixpath.normpath(f"{here}/{token}")
+                name = posixpath.basename(token).removesuffix(".md")
+                found.add(self.ids.get(name, ""))
+                # product にも同じ名前がある path は、link か、「./」か「../」で始まるときだけ数える。
+                if names_file(root):
+                    found.add(root)
+                explicit = m[1] or token.startswith(("./", "../"))
+                if explicit or (root not in self.known and ("/" in token or "." in token)):
+                    found.add(near)
+        return found & (self.known - {"."})
 
     def named(self, line: str) -> set[str]:
         """文の中に名前のある要求と指針の path。link の先に書いた名前も拾う。"""
@@ -262,7 +276,7 @@ class Docs:
     def question_numbers(self, line: str) -> set[str]:
         """文の中の、問いの表と同じ文字で始まる番号。表に無い番号も返す。"""
         letters = {i[0] for i in self.asked if i}
-        return {i for i in QUESTION.findall(line) if i[0] in letters}
+        return {i for i in QUESTION.findall(normalize("NFKC", line)) if i[0] in letters}
 
 
 def check_direction(docs: Docs) -> Found:
@@ -280,20 +294,12 @@ def check_direction(docs: Docs) -> Found:
         if own is None or own == 6:
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            targets = {to for _, to, _ in docs.links(f, line)} if f in docs.markdown else set()
-            targets |= {unquote(m[2]).rstrip("/") for m in OWN_URL.finditer(line)}
-            rest = OWN_URL.sub("", line)
-            if f in docs.markdown:
-                # 上で読んだ link を除く。code の中は link でないので、書いてある path を読む。
-                parts = re.split(r"(`[^`]*`)", rest)
-                rest = "".join(p if p.startswith("`") else LINK.sub("]", p) for p in parts)
-            targets |= {to for m in PATH.finditer(rest) for to in docs.paths(f, m[0])}
-            targets |= docs.named(rest)
-            for to in sorted(t for t in targets & docs.known if (layer(t) or 6) > own):
+            outer = sorted(t for t in docs.mentioned(f, line) if (layer(t) or 6) > own)
+            for to in outer:
                 yield f, n, f"層 {own} から層 {layer(to) or 6} の {to} を指す。消すか外側へ移す"
-            if "問い" in line and (asked := docs.question_numbers(rest)):
+            if "問い" in line and (asked := docs.question_numbers(line)):
                 yield f, n, f"問いの番号 {min(asked)} がある。{ENTRY} からこの文書を引く"
-            if own < 5 and (m := stack.search(rest)):
+            if own < 5 and not outer and (m := stack.search(line)):
                 yield f, n, f"組み合わせの名前 {m[0]} がある。組み合わせの文書へ移す"
             if m := outside.search(line):
                 yield f, n, f"ほかの repo の名前 {m[0]} がある。{INDEX} の境目の節へ移す"
@@ -359,9 +365,9 @@ def check_names(docs: Docs) -> Found:
                     yield f, n, f"問い {i} が表に無い。今ある番号に直す"
             for i in set(code_id.findall(line)) - set(docs.ids):
                 yield f, n, f"{i} という要求も指針も無い。今ある ID に直す"
-            for dp in (
-                set(re.findall(r"(?<![A-Za-z0-9])DP-[A-Za-z]*\d[A-Za-z\d]*", line)) - principles
-            ):
+            # 全角の文字が混ざる番号も、無い番号として扱う。
+            wide = Counter(PRINCIPLE.findall(normalize("NFKC", line)))
+            for dp in (set(wide) - principles) | set(wide - Counter(PRINCIPLE.findall(line))):
                 yield f, n, f"{dp} が {PRINCIPLES} に無い。今ある番号に直す"
             for name in {x for m in PROPERTY.finditer(line) for x in re.findall(r"`(\w+)`", m[0])}:
                 if name not in properties:
