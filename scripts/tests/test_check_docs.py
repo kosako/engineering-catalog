@@ -257,9 +257,6 @@ class CheckTest(unittest.TestCase):
             "[x](principles.md#無い見出し)",
             "[x](#無い見出し)",
             '[x](none.md "題名")',
-            "[x][a]\n\n[a]: none.md",
-            "[a]\n\n> [a]: none.md",
-            "[x][`a`]\n\n- 1. [`a`]: <none.md>",
             "![図](none.png)",
             "**[x](none.md)**",
             "```code``` [x](none.md)",
@@ -268,6 +265,7 @@ class CheckTest(unittest.TestCase):
             own + "docs/未作成.md",
             f"_{own}docs/none.md_。",
             f"[x]({own}docs/principles.md_)",
+            f"<{own}docs/none.md>",
             f"[x]({own}docs/none.md#)",
             own.replace("https", "http") + "docs/none.md",
             "[https://example.com/a](none.md)",
@@ -296,8 +294,9 @@ class CheckTest(unittest.TestCase):
             " ## 字下げした題\n\n[x](#字下げした題)",
             "```md\n[題名](URL)\n```",
             "```md\n[x][a]\n\n[a]: none.md\n```",
-            "[x][a]\n\n> [a]: <principles.md>",
-            f"[x][a]\n\n[a]: <{own}docs/principles.md>",
+            f"`{own}docs/none.md`",
+            f"```\n{own}docs/none.md\n```",
+            "![図](principles.md)",
             "``[x](none.md)`` と ``[`x`](none.md)``",
             "題 `a`\n===\n\n[x](#題-a)",
             "> ```md\n> [x]: none.md\n> ```",
@@ -306,6 +305,19 @@ class CheckTest(unittest.TestCase):
             "[^1]: 注",
             "`[題名](URL)`",
         ):
+            with self.subTest(text=text):
+                self.assertEqual(self.add(INDEX, text), [])
+
+    def test_link_targets_stay_in_the_link(self) -> None:
+        for text in (
+            "[a]: principles.md",
+            "> [a]: none.md",
+            "- 1. [a]: <principles.md>",
+            "[`a`]: principles.md",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.add(INDEX, text), [(INDEX, 1, "link")])
+        for text in ("``[a]: none.md``", "```\n[a]: none.md\n```", "[^1]: 注"):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [])
 
@@ -468,6 +480,10 @@ class CheckTest(unittest.TestCase):
             self.swap(INDEX, "[quality.lint-format](requirements/quality.lint-format.md)", "lint"),
             [(REQUIREMENT, 1, "一覧")],
         )
+
+    def test_image_does_not_index_a_document(self) -> None:
+        found = self.swap(INDEX, "| lint | [quality", "| lint | ![quality")
+        self.assertEqual(found, [(REQUIREMENT, 1, "一覧")])
 
     def test_document_not_asked(self) -> None:
         self.assertEqual(

@@ -25,7 +25,7 @@ from collections import Counter
 from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
@@ -137,32 +137,37 @@ def names_file(token: str) -> bool:
     return "/" in token or token == "copier.yml"
 
 
-def own_files(line: str) -> list[tuple[str, str, str, str]]:
-    """この repo の file を指す URL の、書いてある文字、版、path、見出し。
+def own_file(url: str) -> tuple[str, str, str, str] | None:
+    """この repo の file を指す URL の、書いてある文字、版、path、見出し。"""
+    m = OWN_FILE.fullmatch(url)
+    return (url, m[1], unquote(m[2]).rstrip("/"), unquote(m[3] or "")) if m else None
 
-    link の先は書いてあるまま読む。文の中の URL は、終わりの強調と句読点を除く。
-    """
-    out = []
-    for m in URL.finditer(line):
-        target = line[: m.start()].endswith(("](", "<"))
-        url = m[0] if target else m[0].rstrip("_*.,:;")
-        if own := OWN_FILE.fullmatch(url):
-            out.append((url, own[1], unquote(own[2]).rstrip("/"), unquote(own[3] or "")))
-    return out
+
+def own_files(line: str) -> list[tuple[str, str, str, str]]:
+    """文の中の、この repo の file を指す URL を own_file で読む。終わりの強調と句読点は除く。"""
+    urls = (m[0].rstrip("_*.,:;") for m in URL.finditer(line))
+    return [own for url in urls if (own := own_file(url))]
 
 
 class Page:
     """Markdown の 1 枚を parser で読んだもの。"""
 
     def __init__(self, text: str) -> None:
-        tokens = PARSER.parse(text)
+        env: dict[str, Any] = {}
+        tokens = PARSER.parse(text, env)
+        # 参照形式の link の先を定義した行。注 ([^1]:) は除く。
+        references = env.get("references", {}).items()
+        self.definitions = [r["map"][0] + 1 for name, r in references if name[0] != "^"]
         blocks = [t.map for t in tokens if t.type in ("fence", "code_block") and t.map]
         code = {n for start, end in blocks for n in range(start + 1, end + 1)}
         # 行の番号と文。code block の中は空の行にする。
         self.lines = [(n, "" if n in code else s) for n, s in enumerate(text.splitlines(), 1)]
         # 見出しの行、段、題。引用と箇条書きの中のものは、節の始まりにしない。
         self.headings: list[tuple[int, int, str]] = []
-        self.links: list[tuple[int, str]] = []
+        # 画面に出る link の先、図の先、link の外の文。どれも行の番号を持つ。
+        self.links: Lines = []
+        self.images: Lines = []
+        self.words: Lines = []
         # GitHub が見出しに付ける anchor。
         self.anchors: set[str] = set()
         seen: Counter[str] = Counter()
@@ -177,10 +182,16 @@ class Page:
                 slug = re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
                 self.anchors.add(f"{slug}-{seen[slug]}" if seen[slug] else slug)
                 seen[slug] += 1
+            linked = 0
             for child in children:
                 line += child.type in ("softbreak", "hardbreak")
-                if target := child.attrGet("href") or child.attrGet("src"):
-                    self.links.append((line, unquote(str(target))))
+                linked += child.nesting if child.type.startswith("link_") else 0
+                if child.type == "link_open":
+                    self.links.append((line, str(child.attrGet("href"))))
+                elif child.type == "image":
+                    self.images.append((line, str(child.attrGet("src"))))
+                elif child.type == "text" and not linked:
+                    self.words.append((line, child.content))
 
 
 def rows(lines: Lines) -> Iterator[tuple[int, dict[str, str]]]:
@@ -252,13 +263,17 @@ class Docs:
                 return [(n, line) for n, line in self.prose(path) if start <= n < end]
         return []
 
-    def links(self, path: str) -> Iterator[tuple[int, str, str, str]]:
-        """この repo を指す link の、行、書いてある文字、指す path、見出し。"""
-        for n, target in self.pages[path].links if path in self.pages else []:
-            if not re.match(r"[a-z][a-z0-9+.-]*:|//", target):
+    def resolve(self, path: str, targets: Lines) -> Iterator[tuple[int, str, str, str]]:
+        """この repo を指す link の、行、書いてある文字、指す path、見出し。URL は main を指すものだけ。"""
+        for n, target in targets:
+            if own := own_file(target):
+                url, ref, to, fragment = own
+                if ref == "main":
+                    yield n, url, to, fragment
+            elif not re.match(r"[a-z][a-z0-9+.-]*:|//", target):
                 to, _, fragment = target.partition("#")
-                to = posixpath.join(posixpath.dirname(path), to) if to else path
-                yield n, target, posixpath.normpath(to), fragment
+                to = posixpath.join(posixpath.dirname(path), unquote(to)) if to else path
+                yield n, unquote(target), posixpath.normpath(to), unquote(fragment)
 
     def mentioned(self, f: str, line: str) -> set[str]:
         """f の 1 行に名前のある、この repo の path。ID は、その文書の path にする。
@@ -323,10 +338,16 @@ def check_direction(docs: Docs) -> Found:
 
 
 def check_links(docs: Docs) -> Found:
-    """相対の link と、この repo の main を指す URL の先に、file と見出しがある。画面に出る link だけを見る。"""
+    """相対の link と、この repo の main を指す URL の先に、file と見出しがある。画面に出るものだけを見る。
+
+    link は `[x](先)` の形だけを使う。先を分けて書くと、行だけを読むほかの検査が、指す文書を読めないため。
+    """
     for f, text in docs.files.items():
-        found = list(docs.links(f))
-        for n, line in enumerate(text.splitlines(), 1):
+        page = docs.pages.get(f)
+        for n in page.definitions if page else []:
+            yield f, n, "link の先を `[x]: 先` の形で分けて書いている。`[x](先)` の形に直す"
+        found = list(docs.resolve(f, [*page.links, *page.images])) if page else []
+        for n, line in page.words if page else enumerate(text.splitlines(), 1):
             own = own_files(line)
             found += [(n, url, to, fragment) for url, ref, to, fragment in own if ref == "main"]
         for n, target, to, fragment in found:
@@ -433,7 +454,8 @@ def check_coverage(docs: Docs) -> Found:
 
 def check_index(docs: Docs) -> Found:
     """目次から、要求と指針の全部に link がある。"""
-    index = {to for _, _, to, _ in docs.links(INDEX)}
+    links = docs.pages[INDEX].links if INDEX in docs.pages else []
+    index = {to for _, _, to, _ in docs.resolve(INDEX, links)}
     for f in docs.ids.values():
         if f not in index:
             yield f, 1, f"{INDEX} に link が無い。当たる観点の行に足す"
