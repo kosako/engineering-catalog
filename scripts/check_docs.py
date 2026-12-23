@@ -84,17 +84,16 @@ GUIDE_HEAD, GUIDE_ITEMS, QUESTIONS = 50, 10, 25
 
 OUTSIDE = r"agent-tools|production レール"
 LINK = re.compile(r"\]\(<?([^)\s>]+)[^)]*\)|^\[[^\]]+\]: *(\S+)")
-OWN_URL = re.compile(
-    r"github\.com/kosako/engineering-catalog/(?:blob|tree)/"
-    r"([^/\s]+)/([A-Za-z0-9_./%-]+)(?:#([^\s)\"'`>*]+))?"
+# URL の終わりは、空白、括弧の閉じ、引用の印、読点か句点。
+URL = re.compile(r"[a-z][a-z0-9+.-]*://(?:\([^\s()<>\"'`|]*\)|[^\s()<>\"'`|。、」）])+")
+OWN = "://github.com/kosako/"
+OWN_FILE = re.compile(
+    r"https://github\.com/kosako/engineering-catalog/(?:blob|tree)/([^/]+)/([^#?]+)[^#]*(?:#(.+))?"
 )
 # path に使う文字の並び。前に link の印 (「](」か「]: 」) があれば、それも取る。
 TOKEN = re.compile(r"(\]\(<?|\]: *)?(?<![A-Za-z0-9_./-])([A-Za-z0-9_.][A-Za-z0-9_./-]*)")
-OTHER_URL = re.compile(r"[a-z][a-z0-9+.-]*://(?!github\.com/kosako/)(?:(?![<>()\"'`|])[!-~])+")
 # 全角の英数字も番号の続きとして取り、無い番号にする。
-PRINCIPLE = re.compile(
-    r"(?<![A-Za-z0-9])DP-(?!n(?![A-Za-z0-9]))[A-Za-z0-9\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]+"
-)
+PRINCIPLE = re.compile(r"(?<![A-Za-z0-9])DP-[A-Za-z0-9\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]+")
 COUNTER = "[つ個本件行回枚章節段番種点問年月日桁]"
 QUESTION = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d+(?![A-Za-z0-9])")
 # 組み合わせの表の「条件」の欄。link か、link の無い ID に、番号を「、」で並べる。
@@ -154,6 +153,13 @@ def heading(line: str) -> tuple[int, str] | None:
     """見出しの段と題。題の後ろを閉じる # は含めない。"""
     m = re.match(r" {0,3}(#{1,6}) +(.*?)(?: +#+)? *$", line)
     return (len(m[1]), m[2]) if m else None
+
+
+def own_files(line: str) -> list[tuple[str, str, str, str]]:
+    """この repo の file を指す URL の、書いてある文字、版、path、見出し。端の強調と句読点は除く。"""
+    urls = (m[0].rstrip("_*.,:;") for m in URL.finditer(line))
+    found = [(url, m) for url in urls if (m := OWN_FILE.fullmatch(url))]
+    return [(u, m[1], unquote(m[2]).rstrip("/"), unquote(m[3] or "")) for u, m in found]
 
 
 def anchors(text: str) -> set[str]:
@@ -258,7 +264,7 @@ class Docs:
         """
         line = unquote(line)
         here = posixpath.dirname(f)
-        found = {m[2].rstrip("/._") for m in OWN_URL.finditer(line)}
+        found = {to for _, _, to, _ in own_files(line)}
         for m in TOKEN.finditer(line):
             for token in (m[2], m[2].lstrip("_").rstrip("_.")):
                 if not m[1] and not token.strip("./"):
@@ -299,7 +305,9 @@ def check_direction(docs: Docs) -> Found:
             yield f, 1, "層の表に無い。置き場を変えるか、scripts/check_docs.py の LAYERS に足す"
         if own is None or own == 6:
             continue
-        for n, line in enumerate(OTHER_URL.sub(" ", text).splitlines(), 1):
+        # ほかの人の URL の中は、どの名前も数えない。
+        text = URL.sub(lambda m: m[0] if OWN in m[0] else " ", text)
+        for n, line in enumerate(text.splitlines(), 1):
             outer = sorted(t for t in docs.mentioned(f, line) if (layer(t) or 6) > own)
             for to in outer:
                 yield f, n, f"層 {own} から層 {layer(to) or 6} の {to} を指す。消すか外側へ移す"
@@ -318,9 +326,8 @@ def check_links(docs: Docs) -> Found:
         if f in docs.markdown:
             found = [(n, *link) for n, line in prose(text) for link in docs.links(f, line)]
         for n, line in enumerate(text.splitlines(), 1):
-            for m in OWN_URL.finditer(line):
-                if m[1] == "main":
-                    found.append((n, m[0], unquote(m[2]).rstrip("/"), unquote(m[3] or "")))
+            own = own_files(line)
+            found += [(n, url, to, fragment) for url, ref, to, fragment in own if ref == "main"]
         for n, target, to, fragment in found:
             if to not in docs.known:
                 yield f, n, f"{target} の先に file が無い。今の path に直す"
@@ -371,7 +378,7 @@ def check_names(docs: Docs) -> Found:
                     yield f, n, f"問い {i} が表に無い。今ある番号に直す"
             for i in set(code_id.findall(line)) - set(docs.ids):
                 yield f, n, f"{i} という要求も指針も無い。今ある ID に直す"
-            for dp in set(PRINCIPLE.findall(line)) - principles:
+            for dp in set(PRINCIPLE.findall(line)) - principles - {"DP-n"}:
                 yield f, n, f"{dp} が {PRINCIPLES} に無い。今ある番号に、半角で直す"
             for name in {x for m in PROPERTY.finditer(line) for x in re.findall(r"`(\w+)`", m[0])}:
                 if name not in properties:

@@ -221,6 +221,8 @@ class CheckTest(unittest.TestCase):
             (REQUIREMENT, "`design.yml` と A1 の紙"),
             (GUIDE, "table `personal-data`、`personal-ci-checks`、問いを S3 に置く"),
             (GUIDE, "OWASP の A1"),
+            (GUIDE, "https://example.com/資料/python-uv を見る"),
+            (GUIDE, "[x](https://example.com/wiki/Tool_(agent-tools)) を見る"),
             (GUIDE, "`../requirements/README.md` と `../src/main.py`"),
             (GUIDE, "README.md、`docs/`、`../`、`./`、requirements、design.boundaries.md"),
             (PRINCIPLES, "requirements と guidelines. README.md"),
@@ -257,6 +259,8 @@ class CheckTest(unittest.TestCase):
             "[x]: none.md",
             own + "docs/none.md",
             own + "docs/principles.md#無い見出し",
+            own + "docs/未作成.md",
+            f"_{own}docs/none.md_。",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.add(INDEX, text), [(INDEX, 1, "link")])
@@ -270,8 +274,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.add(path, f"# {url}#古い見出し"), [(path, 1, "link")])
 
     def test_good_links(self) -> None:
+        own = "https://github.com/kosako/engineering-catalog/blob/" + "main/"
         for text in (
             "[x](principles.md#dp-1-替えにくい決定に時間を使う)",
+            f"_{own}docs/principles.md_、**{own}docs/bundles/**。",
+            f"[x]({own}docs/principles.md#dp-1-替えにくい決定に時間を使う)を見る",
             "[x](bundles/) と [y](../README.md) と [z](https://example.com/none.md)",
             "## `a` と、b\n\n## `a` と、b\n\n[x](#a-とb-1)",
             "## 閉じた題 ##\n\n[x](#閉じた題)",
@@ -339,6 +346,7 @@ class CheckTest(unittest.TestCase):
             "DP-1９ を見る",
             "DP-１ を見る",
             "DP-1 と DP-１",
+            "DP-n１ を見る",
             "DP-1Ｏ を見る",
             "DP-Ｏ９ を見る",
             "性質 `data`、`none` のとき",
