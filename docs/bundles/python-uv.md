@@ -218,8 +218,10 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
 
 3. `UU` の file があれば競合している。Copier は競合しても exit 0 で終わるので、必ず見る。直して PR にする。
 4. product の `AGENTS.md` に設計を確かめる 2 行が無ければ、[例](README.md#product-の-agentsmd) から写す。
-5. v0.3.1 かそれより前の版から上げたときは、`ci.yml` に残る古い comment を消す。file の頭の説明、部品の step の上の説明、`# ----` で始まる 3 行である。
-   入力は Copier の質問で変え、`with:` を手で足さないと書いてあるが、今は product が直接変える。
+5. 自分で足した job に、部品と揃えた uv の版を書いているなら、一緒に上げる。Dependabot は、この版を上げない。部品が使う版は、上げた先の tag の [action.yml](../../actions/python-uv-ci/action.yml) にある。
+6. v0.3.1 かそれより前の版から上げたときは、`ci.yml` を template が書くという古い説明を消す。今は product が直接変える。
+   - `ci.yml` の comment。file の頭の説明、部品の step の上の説明、`# ----` で始まる行である。
+   - README や設計の文書にある、同じ説明。
 
 `ruff-base.toml` は直さない。`dependabot.yml` の間隔は product で変えてよく、同じ行が新しい版でも変わったときだけ競合する。
 
