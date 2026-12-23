@@ -83,15 +83,16 @@ BUNDLES = "docs/bundles/README.md"
 GUIDE_HEAD, GUIDE_ITEMS, QUESTIONS = 50, 10, 25
 
 OUTSIDE = r"agent-tools|production レール"
-LINK = re.compile(r"\]\(<?([^)\s>]+)[^)]*\)|^\[[^\]]+\]: *(\S+)")
+LINK = re.compile(r"\]\(<?([^)\s>]+)[^)]*\)")
+REFERENCE_LINK = re.compile(r" {0,3}\[(?!\^)[^\]]+\]:")
 # URL は、空白、括弧、引用の印、読点か句点で終わる。括弧の対応は見ない。
 URL = re.compile(r"[a-z][a-z0-9+.-]*://[^\s<>()\[\]\"'`|。、「」（）]+")
 OWN = "://github.com/kosako/"
 OWN_FILE = re.compile(
     r"https?://github\.com/kosako/engineering-catalog/(?:blob|tree)/([^/]+)/([^#?]+)[^#]*(?:#(.*))?"
 )
-# path に使う文字の並び。前に link の印 (「](」か「]: 」) があれば、それも取る。
-TOKEN = re.compile(r"(\]\(<?|\]: *)?(?<![A-Za-z0-9_./-])([A-Za-z0-9_.][A-Za-z0-9_./-]*)")
+# path に使う文字の並び。前に link の印 (「](」) があれば、それも取る。
+TOKEN = re.compile(r"(\]\(<?)?(?<![A-Za-z0-9_./-])([A-Za-z0-9_.][A-Za-z0-9_./-]*)")
 # 全角の英数字も番号の続きとして取り、無い番号にする。
 PRINCIPLE = re.compile(r"(?<![A-Za-z0-9])DP-[A-Za-z0-9\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]+")
 COUNTER = "[つ個本件行回枚章節段番種点問年月日桁]"
@@ -162,7 +163,7 @@ def own_files(line: str) -> list[tuple[str, str, str, str]]:
     """
     out = []
     for m in URL.finditer(line):
-        target = line[: m.start()].endswith(("](", "<", "]: "))
+        target = line[: m.start()].endswith(("](", "<"))
         url = m[0] if target else m[0].rstrip("_*.,:;")
         if own := OWN_FILE.fullmatch(url):
             out.append((url, own[1], unquote(own[2]).rstrip("/"), unquote(own[3] or "")))
@@ -258,7 +259,7 @@ class Docs:
     def links(self, path: str, line: str) -> Iterator[tuple[str, str, str]]:
         """この repo を指す link の、書いてある文字、指す path、見出し。"""
         for m in LINK.finditer(re.sub(r"`[^`]*`", "", line)):
-            target = m[1] or m[2]
+            target = m[1]
             if not re.match(r"[a-z][a-z0-9+.-]*:|//", target):
                 to, _, fragment = unquote(target).partition("#")
                 to = posixpath.join(posixpath.dirname(path), to) if to else path
@@ -327,11 +328,14 @@ def check_direction(docs: Docs) -> Found:
 
 
 def check_links(docs: Docs) -> Found:
-    """相対の link と、この repo の main を指す URL の先に、file と見出しがある。"""
+    """相対の link と、この repo の main を指す URL の先に、file と見出しがある。link は `[x](先)` の形だけを使う。"""
     for f, text in docs.files.items():
         found = []
         if f in docs.markdown:
             found = [(n, *link) for n, line in prose(text) for link in docs.links(f, line)]
+            for n, line in prose(text):
+                if REFERENCE_LINK.match(line):
+                    yield f, n, "link を `[x]: 先` の形で書いている。`[x](先)` の形に直す"
         for n, line in enumerate(text.splitlines(), 1):
             own = own_files(line)
             found += [(n, url, to, fragment) for url, ref, to, fragment in own if ref == "main"]

@@ -258,6 +258,8 @@ class CheckTest(unittest.TestCase):
             "[x](#無い見出し)",
             '[x](none.md "題名")',
             "[x]: none.md",
+            "[x]: principles.md",
+            f"[x]: <{own}docs/principles.md>",
             own + "docs/none.md",
             own + "docs/principles.md#無い見出し",
             own + "docs/未作成.md",
@@ -290,6 +292,8 @@ class CheckTest(unittest.TestCase):
             "## 閉じた題 ##\n\n[x](#閉じた題)",
             " ## 字下げした題\n\n[x](#字下げした題)",
             "```md\n[題名](URL)\n```",
+            "```md\n[x]: none.md\n```",
+            "[^1]: 注",
             "`[題名](URL)`",
         ):
             with self.subTest(text=text):
