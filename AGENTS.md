@@ -27,7 +27,8 @@
 - 変更は Issue ごとに小さく保ち、関係の無い整理を混ぜない。
 - 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。
   CI の zizmor が、tag の pin と、版の comment の食い違いを落とす。版の comment が無いことは見ないので、review で見る。
-  zizmor の版は Dependabot が上げないので、手で上げる (`self-check.yml` の zizmor の版を全部揃える)。
+  検査の道具の版は root の `uv.lock` が持ち、Dependabot が上げる。`self-check.yml` の job `python-uv-ci` に残る zizmor の版だけは、
+  手で揃える。
 - template の `ci.yml` の、目印の comment の行 3 つ (部品の pin の行のすぐ上と下、部品の step の最後) は、文も位置も
   変えない。変えると、Dependabot が先に pin を上げた product や、部品の step の下に自分の job がある product で、
   `copier update` が競合する (`docs/bundles/python-uv.md` の「目印の行」)。CI の `check_rendered_python_uv.py` が確かめる。
@@ -37,11 +38,7 @@
 ## 確かめ方
 
 ```sh
-uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s scripts/tests -v
-python3 -I -B scripts/self_check.py
-uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B scripts/check_requirements.py
-uv run --no-project --with pyyaml==6.0.2 --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s checks/ci-evidence/tests -v
-uvx --from zizmor==1.33.1 zizmor --min-severity medium .
+scripts/check.sh   # uv が要る
 ```
 
-手元で zizmor を token なしで動かすと、版の comment の食い違いの監査 (GitHub の API を読む) は飛びます。その監査は CI で見ます。
+CI の job `self-check` も同じ script を走らせる。手元で token なしに動かすと、版の comment の食い違いの監査だけは飛び、CI で見る。

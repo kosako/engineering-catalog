@@ -1,5 +1,5 @@
-# CI の step「Check that the audit rejects broken pins」が zizmor にかける、わざと壊した見本 (#4)。動かす workflow では
-# ない。.github/workflows の外に置くので、GitHub は動かさず、Dependabot も読まない。zizmor が次の 2 つを落とすことを確かめる。
+# scripts/check.sh の「監査 (壊した見本)」が zizmor にかける、わざと壊した見本。動かす workflow ではない。
+# .github/workflows の外に置くので、GitHub は動かさず、Dependabot も読まない。zizmor が次の 2 つを落とすことを確かめる。
 name: broken-pins
 on: push
 permissions:

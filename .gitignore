@@ -3,6 +3,9 @@
 
 # Python
 __pycache__/
+.venv/
+.mypy_cache/
+.ruff_cache/
 
 # local tool settings
 .claude/settings.local.json

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="1" errors="0" time="0.004469584">
+    <testsuite name="test/mixed.test.ts" timestamp="2026-12-22T22:54:11.709Z" hostname="host.invalid" tests="3" failures="1" errors="0" skipped="1" time="0.004469584">
+        <testcase classname="test/mixed.test.ts" name="通る" time="0.000730166">
+        </testcase>
+        <testcase classname="test/mixed.test.ts" name="飛ばす" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="test/mixed.test.ts" name="まとまり &gt; 落ちる" time="0.00281875">
+            <failure message="expected 2 to be 3 // Object.is equality" type="AssertionError">
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ test/mixed.test.ts:7:19
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>
