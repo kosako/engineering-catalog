@@ -1,4 +1,4 @@
-# 外部の action の pin (full SHA) を Dependabot が更新する。minor と patch は 1 つの PR にまとめ、
+# 外部の action の pin (full SHA) と、uv.lock の版を Dependabot が更新する。minor と patch は 1 つの PR にまとめ、
 # major は別の PR にする。security updates (repo の設定でオン) もまとめる。
 #
 # cooldown: release から 7 日たってから提案する (Dependabot の既定は 3 日)。乗っ取られた release が
@@ -14,6 +14,24 @@ updates:
       - "/actions/*"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+  # この repo の検査の道具と、部品を当てる見本の道具。
+  - package-ecosystem: "uv"
+    directories:
+      - "/"
+      - "/tests/fixtures/python-uv"
+    schedule:
+      interval: "monthly"
     cooldown:
       default-days: 7
     groups:

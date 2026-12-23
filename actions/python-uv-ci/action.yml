@@ -5,7 +5,7 @@ name: python-uv-ci
 description: uv で依存を入れ、ruff、mypy、pytest を走らせ、test の結果を JUnit XML で残す
 inputs:
   format-check:
-    description: "ruff format --check を走らせるか (true か false)。v0.2.0 から既定は true"
+    description: "ruff format --check を走らせるか (true か false)。既定は true"
     required: false
     default: "true"
   type-check:
@@ -13,7 +13,7 @@ inputs:
     required: false
     default: "true"
   pytest-args:
-    description: "pytest に渡す引数 (1 行で、空白で区切る。引用符は解釈しない)"
+    description: "pytest に渡す引数 (1 行で、空白で区切る。引用符は解釈しない)。前の版との互換のために残す。新しく使わず、pyproject.toml の addopts に書く"
     required: false
     default: "-q"
 runs:
@@ -41,7 +41,7 @@ runs:
         esac
 
     # uv の版は部品の中で固定する (全部の repo が同じ版の uv で動く)。Python は .python-version の版を uv が入れる
-    # ので、runner に入っている Python には頼らない。
+    # ので、product の検査は runner に入っている Python に頼らない。走った test を数える step だけは、runner の python3 で動く。
     - name: Set up uv
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
@@ -52,6 +52,12 @@ runs:
       shell: bash
       run: uv sync --locked
 
+    # ruff は、共通の規則を読んでいなくても成功で終わるので、pyproject.toml の設定を先に見る。設定を見る script は tomllib を
+    # 使うので、呼ぶ側の .python-version に関わらず、3.11 以上の Python で動かす。
+    - name: Check ruff settings
+      shell: bash
+      run: uv run --no-project --python '>=3.11' -- python -I -B "$GITHUB_ACTION_PATH/check_ruff_config.py"
+
     - name: Ruff check
       shell: bash
       run: uv run ruff check .
@@ -61,8 +67,7 @@ runs:
       shell: bash
       run: uv run ruff format --check .
 
-    # mypy は、設定が抜けていても成功で終わることがあるので、pyproject.toml の全体の設定を先に見る。script は tomllib を
-    # 使うので、呼ぶ側の .python-version に関わらず、3.11 以上の Python で動かす。
+    # mypy は、設定が抜けていても成功で終わることがあるので、pyproject.toml の全体の設定を先に見る。
     - name: Check mypy settings
       if: inputs.type-check == 'true'
       shell: bash
@@ -74,7 +79,7 @@ runs:
       shell: bash
       run: uv run mypy
 
-    # 結果は test ごとの成否と skip が分かる JUnit XML で残す。test が 0 件なら pytest は終了 code 5 で失敗する。
+    # 結果は test ごとの成否と skip が分かる JUnit XML で残す。
     - name: Pytest
       shell: bash
       env:
@@ -84,6 +89,13 @@ runs:
         mkdir -p "$RESULTS_DIR"
         read -r -a args <<< "$PYTEST_ARGS"
         uv run pytest "${args[@]}" --junitxml="$RESULTS_DIR/junit.xml"
+
+    # pytest は、全部 skip でも、test を集めるだけの設定でも成功で終わるので、走った test があるかを結果の file で見る。
+    - name: Check that tests ran
+      shell: bash
+      env:
+        RESULTS: ${{ runner.temp }}/python-uv-ci/junit.xml
+      run: python3 -I -B "$GITHUB_ACTION_PATH/../check_junit.py" "$RESULTS"
 
     # test が失敗した run でも結果を残す。artifact の名前は job ごとに分ける (同じ job を matrix で並べる使い方には、
     # まだ対応していない)。

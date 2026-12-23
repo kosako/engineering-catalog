@@ -36,7 +36,16 @@ IMPORT_CODES = ("import-untyped", "import-not-found")
 IMPORT_PARENT = "import"
 UNTYPED_DEF_CODE = "no-untyped-def"
 # mypy が真偽値として読む文字列。ほかの値は、mypy が知らせて無視する。
-BOOLEANS = {"1": True, "yes": True, "true": True, "on": True, "0": False, "no": False, "false": False, "off": False}
+BOOLEANS = {
+    "1": True,
+    "yes": True,
+    "true": True,
+    "on": True,
+    "0": False,
+    "no": False,
+    "false": False,
+    "off": False,
+}
 GUIDE = (
     "始め方は engineering-catalog の docs/bundles/python-uv.md の「型の検査を始める」に、すぐに直せないときの見送り方は"
     "「検査を見送る」にある: https://github.com/kosako/engineering-catalog/blob/main/docs/bundles/python-uv.md"
@@ -87,7 +96,11 @@ def _load(path: Path) -> dict[str, object] | None:
 
 def _locked_names(lock: dict[str, object]) -> set[object]:
     packages = lock.get("package")
-    return {p.get("name") for p in packages if isinstance(p, dict)} if isinstance(packages, list) else set()
+    return (
+        {p.get("name") for p in packages if isinstance(p, dict)}
+        if isinstance(packages, list)
+        else set()
+    )
 
 
 def _check_section(mypy: object) -> list[str]:
@@ -101,7 +114,9 @@ def _check_section(mypy: object) -> list[str]:
     if disallow is None:  # 個別に書いた値は、行の順に関わらず strict に勝つ
         disallow = BOOLEANS.get(str(mypy.get("strict")).lower(), False)
     if not disallow:
-        errors.append("[tool.mypy] の disallow_untyped_defs が true でない。このままでは、型の書き漏れが検査から抜ける")
+        errors.append(
+            "[tool.mypy] の disallow_untyped_defs が true でない。このままでは、型の書き漏れが検査から抜ける"
+        )
     if (
         _flag(mypy, "ignore_missing_imports")
         or _flag(mypy, "follow_untyped_imports")
@@ -112,7 +127,9 @@ def _check_section(mypy: object) -> list[str]:
             " [[tool.mypy.overrides]] で外す"
         )
     if _is_disabled(mypy, UNTYPED_DEF_CODE):
-        errors.append(f"[tool.mypy] に、型の書き漏れの誤り ({UNTYPED_DEF_CODE}) を全体で消す設定がある。その設定を消す")
+        errors.append(
+            f"[tool.mypy] に、型の書き漏れの誤り ({UNTYPED_DEF_CODE}) を全体で消す設定がある。その設定を消す"
+        )
     if _flag(mypy, "ignore_errors"):
         errors.append("[tool.mypy] に、誤りを全部消す設定 (ignore_errors) がある。その設定を消す")
     return errors
@@ -121,7 +138,10 @@ def _check_section(mypy: object) -> list[str]:
 def check(root: Path) -> list[tuple[str, str]]:
     """外れている設定を、(file の名前, 誤りの文) の一覧で返す。"""
     errors = [
-        (name, f"{name} があると、mypy は {PYPROJECT} の設定を読まない。設定を {PYPROJECT} の [tool.mypy] に移し、この file を消す")
+        (
+            name,
+            f"{name} があると、mypy は {PYPROJECT} の設定を読まない。設定を {PYPROJECT} の [tool.mypy] に移し、この file を消す",
+        )
         for name in SHADOWING
         if (root / name).exists()
     ]
@@ -129,7 +149,9 @@ def check(root: Path) -> list[tuple[str, str]]:
     if lock is None:
         errors.append((LOCK, f"{LOCK} を読めない"))
     elif "mypy" not in _locked_names(lock):
-        errors.append((PYPROJECT, f"mypy が {LOCK} に無い。開発用の依存に入れる (uv add --dev mypy)"))
+        errors.append(
+            (PYPROJECT, f"mypy が {LOCK} に無い。開発用の依存に入れる (uv add --dev mypy)")
+        )
     project = _load(root / PYPROJECT)
     if project is None:
         errors.append((PYPROJECT, f"{PYPROJECT} を読めない"))
