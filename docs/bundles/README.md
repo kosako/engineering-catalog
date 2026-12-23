@@ -47,10 +47,10 @@ python-uv の入力 `pytest-args` は、この約束より前に公開した例�
 ## 今ある CI の隣に置くとき
 
 template の workflow は新しい file として足し、自分の workflow は書き換えない。自分の job が動く条件、待つ順番、必須の check は、そのまま残る。
-見るのは、次の 2 つの名前だけである。
+見るのは、次の 2 つの重なりだけである。
 
-- workflow の `name:`。足した workflow と同じ名前が自分の workflow にあれば、足した方を変える。同じだと `concurrency` の group が重なり、片方の run が
-  もう片方を取り消す。
+- `concurrency` の `group`。template は、workflow の `name:` と PR の番号で作る。自分の workflow の group が同じ値になりうるなら、足した方の
+  `name:` を変える。重なると、片方の run がもう片方を取り消す。
 - check の名前 `test`。自分の job の check も `test` なら、その job に、まだ使っていない `name:` (`own-test` など) を付ける。job の key は変えないので、`needs:` は切れない。
   `test` が必須の check だったなら、付けた名前も必須に加える。
 

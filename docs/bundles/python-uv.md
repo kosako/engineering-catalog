@@ -80,7 +80,7 @@ sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .g
 
 この文書の「`ci.yml`」は、以降この file に読み替える。同じ名前の file が既にあれば、何も書かずに止まる。その時は、使っていない名前に替える。
 
-自分の workflow がある repo では、最後に [2 つの名前の重なり](README.md#今ある-ci-の隣に置くとき)を見る。
+自分の workflow がある repo では、最後に [2 つの重なり](README.md#今ある-ci-の隣に置くとき)を見る。
 
 ### 3. 設定を書く
 
