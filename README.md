@@ -1,58 +1,46 @@
 # engineering-catalog
 
-技術の選定、品質の基準、共有の CI の部品と template を、複数の個人 product で再利用するための repo です。
+production の software を作るための、決め方の文書と、CI の部品と template を持つ。水準は、業界、会社、規模に依らない大元に
+置く。product は、自分の性質に合わせて省くか足す。使ってみて合わない所は直す。
 
-水準は、個人で使う規模に抑えず、特定の業界や会社にも依らない、production の software を作るうえでの一般的な大元に
-置きます。product は、この大元から性質に合わせて調整します。個人で使う product では要らない作り込みを省き、特定の
-業界の product では足します。調整の考え方は、[設計の考え方](docs/principles.md) の [DP-4](docs/principles.md#dp-4)
-にあります。
+## 使える stack
 
-## 状態
+| stack | 新しい product | 今ある product |
+| --- | --- | --- |
+| Python + uv | [始める](docs/bundles/python-uv.md#始める) | [当てる](docs/bundles/python-uv.md#今ある-product-に当てる) |
+| TypeScript か JavaScript + npm | [始める](docs/bundles/node-npm.md#始める) | [当てる](docs/bundles/node-npm.md#今ある-product-に当てる) |
+| ほか | [stack がまだ無いとき](docs/bundles/README.md#stack-がまだ無いとき) | 同じ |
 
-準備中です。小さい検証 (PoC) で形を確かめながら、中身を足しています。今は、Python + uv の組み合わせを作っている
-ところです。
+設計がこれでよいか、本番に出してよいかは、[設計を確かめる、本番に出してよいかを確かめる](docs/production-readiness.md)から始める。
+答えと根拠は、product の `docs/product.md` に残る。
 
-## 持つもの
+## もっと知りたいとき
 
-- [観点の目次](docs/README.md): 扱う観点を分野ごとに並べ、観点から今ある文書を引く索引。まだ書いていない観点も名前だけ置く。
-- [設計の考え方](docs/principles.md): 技術や構成を選ぶときの考え方。なぜそう選ぶかを短い文で持つ。点検や合否は無い。
-- [技術の項目](docs/technologies/): 技術ごとに、推奨度、使う場面、選ぶ理由、避ける場面、なりやすい構造、替えるときの手間を書く。
-  今は、Python と pytest の 2 つの項目がある。
-- [要求](docs/requirements/): product に求める基準。stack (言語や道具) に依らない言葉で書く。
-- [指針](docs/guidelines/): 場面ごとの書き方の案内。使う場面、使わない場面、例を書く。点検や合否は無い。
-  今は、test の書き方、本物に近い形での確かめ方、認証と認可の境界の 3 つがある。
-- [組み合わせ (bundle)](docs/bundles/): stack ごとに、要求をどの部品で満たすか。
-- 部品: 複数の product の CI で使う composite action (`actions/`)。
-- template: product の repo に置く file の Copier の template (`templates/`)。入口は root の `copier.yml`。
-- 点検: product の CI の証跡と記録を読み、要求の条件ごとの判定を出す script (`checks/ci-evidence/`)。手元で動かし、
-  結果は残さない。
+- [設計の考え方](docs/principles.md): なぜそう選ぶか。
+- [要求](docs/requirements/README.md): 合否のある基準。
+- [観点の目次](docs/README.md): 知りたいことから、指針と要求を引く。持たないものもここにある。
+- [技術の表](docs/technologies/README.md): 替えにくい技術の候補と、合わないときの次。
+- [組み合わせ](docs/bundles/README.md): 部品と template が、どの stack でも守る約束。product の `AGENTS.md` の例もここにある。
+- [AGENTS.md](AGENTS.md): この repo を直すときの決まり。
 
-## 持たないもの
+## 版の約束
 
-- product ごとの仕様、計画、点検の結果。product の repo か、この repo の外に置きます。
-- 検査を定期的に動かす仕組み (hook や schedule)。既存の道具を使い、この repo は期待値の意味、部品、点検の script だけを
-  持ちます。
+repo 全体で 1 つの版を、git の tag で付ける。文書も部品も template も、採用した tag のものを使う。更新は、product の
+Dependabot が部品の pin の PR で届ける。何が変わり、何を直せばよいかは、GitHub の release の説明にある。
 
-## 版
+| 約束する。変えるときは minor を上げ、release の説明の頭に書く | 約束しない。断りなく変える |
+| --- | --- |
+| 部品の path、入力の名前と値と既定、product に求めるもの (node-npm では [script 4 つの名前](docs/bundles/node-npm.md#部品が呼ぶ-script)、環境変数 `JUNIT_FILE`、`devEngines.runtime`) | 部品の step の順、文言、log |
+| check の名前 `test`、artifact の名前と期間 | JUnit XML の中の、件数の属性 |
+| template の質問の名前と、答えの意味 | template の comment |
+| 要求の ID と条件の番号、`DP-n`、性質の ID、指針の ID、技術の ID | 指針の「守ること」の番号、問いの番号、文の言い回し |
+| 記録の file の `schema_version: 1` の形 | `docs/product.md` の書き方の細目 |
+| 見出し「型の検査を始める」「検査を見送る」「記録の file の形」「外すときの記録の置き場」 | ほかの見出し、`scripts/`、`tests/`、この repo の CI |
 
-repo 全体で 1 つの版を、git の tag (`v0.1.0` など) で付けます。部品も template も、同じ tag の版で使います。tag ごとに
-GitHub の release を作り、何が変わったか、product の側で要る対応、取り込むと CI が落ちうるかを書きます。
-
-- PoC の間は `0.x` にします。この間は、取り込むと CI が落ちうる変更も minor で上げ、release の説明に要る対応を書きます。
-- PoC を続けると決めたら `1.0.0` にし、次のように上げます。
-  - patch: product の CI の結果が変わらない直し。
-  - minor: 入力や部品を足す。既定の挙動は変えない。
-  - major: 取り込むと product の CI が落ちうる変更。
-- 要求の条件を変えたときは、版を上げます。条件と部品が変わらない文章の直し (誤字や説明の足し) では、tag を切りません。
-
-## 名前
-
-docs では engineering-catalog か Engineering Catalog と書き、「catalog」とだけ略しません。ほかの道具の
-「catalog」(asset の登録の一覧など) と混同しないためです。
-
-## 確かめ方
-
-この repo の CI (`self-check`) と同じ検査を、手元で走らせる command は [AGENTS.md](AGENTS.md#確かめ方) にあります。
+- 今は `0.x` で出す。product の CI が新しく落ちうる変更も minor で出し、落ちる場合と直し方を release の説明の頭に書く。
+- `1.0.0` からは、CI が新しく落ちうる変更と、約束を壊す変更を major にする。入力や部品を足すだけなら minor、結果が
+  変わらない直しは patch にする。
+- 条件と部品が変わらない文章の直しでは、tag を切らない。出した tag は、消さず、動かさない。
 
 ## License
 
