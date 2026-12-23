@@ -35,11 +35,9 @@ class CheckJunitTest(unittest.TestCase):
             "pytest-doctest.xml",  # doctest は、file の名前を test の名前にする
             "node-test.xml",
             "node-test-diagnostic.xml",  # test が "pass 0" という comment を出す
-            "node-test-skip-named-like-file.xml",
-            "node-test-describe-named-like-file.xml",
-            "node-test-in-describe-named-like-file.xml",
             "node-test-parent-ran-children-skipped.xml",
             "node-test-nested.xml",  # 入れ子の describe と、test の無い file
+            "node-test-plain-file.xml",  # assert だけの file。test の無い file も同じ形になる
             "vitest.xml",
         ):
             with self.subTest(name=name):
@@ -50,7 +48,6 @@ class CheckJunitTest(unittest.TestCase):
             ("all-skipped.xml", 2, 2),
             ("pytest-setup-only.xml", 1, 0),
             ("pytest-setup-only-with-skip.xml", 2, 1),
-            ("node-test-empty-file.xml", 1, 0),
             ("node-test-empty-describe.xml", 1, 0),
             ("node-test-empty-describe-with-skip.xml", 2, 1),
             ("node-test-describe-children-skipped.xml", 1, 1),
@@ -80,19 +77,6 @@ class CheckJunitTest(unittest.TestCase):
         ):
             self.assertEqual(code, 1)
             self.assertIn("::error::test の結果を読めない", out)
-
-    def test_node_test_file_names(self) -> None:
-        # test の無い file の名前は、起動の仕方で変わる。最後の 1 つは、末尾が似ているだけの test。
-        counts = "<!-- pass 1 --><!-- fail 0 -->"
-        for name, code in (
-            ("/repo/test/a.test.js", 1),
-            ("test/a.test.js", 1),
-            ("a.test.js", 1),
-            ("s", 0),
-        ):
-            with self.subTest(name=name):
-                case = f'<testcase name="{name}" classname="test" file="/repo/test/a.test.js"/>'
-                self.assertEqual(self.run_text(f"<testsuites>{case}{counts}</testsuites>")[0], code)
 
 
 if __name__ == "__main__":

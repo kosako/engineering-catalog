@@ -6,9 +6,11 @@ usage: check_junit.py <junit.xml>
 
 skip でない testcase を数えるだけでは足りない。走っていないものを testcase に書く道具があるためである。
 - pytest の --setup-only と --setup-plan は、走らせない test も書く。testsuite の件数の属性には入れない。
-- node:test は、空の describe と、test の無い file も書く。子を持つ test は testcase に書かない。どちらの数え方も、
-  終わりの comment の件数なら合う。ただし、test の無い file の分だけは引く。
-どちらも無い道具の結果は、testcase だけで数える。
+- node:test は、空の describe も書き、子を持つ test は書かない。終わりの comment の件数なら、どちらも合う。
+どちらの件数も無い道具の結果は、testcase だけで数える。
+
+node:test は、最後まで動いた file を、中に test が無くても 1 件の合格に数える。node:test を使わず assert だけを書いた file も
+同じ形で出るので、見分けずに、道具の数え方に従う。
 
 標準 library だけで動く。macOS に付く Python 3.9 でも動く。
 """
@@ -18,25 +20,8 @@ from __future__ import annotations
 import re
 import sys
 import xml.etree.ElementTree as ET
-from collections import Counter
 
 NODE_COUNT = re.compile(r"\s*(pass|fail) (\d+)\s*")
-
-
-def node_files(root: ET.Element) -> int:
-    """node:test が、test の無い file を表した testcase の数。
-
-    一番外側にあり、名前が file の path の全体か、"/" で区切った末尾と同じで、その file の testcase がほかに無い。
-    同じ名前を付けた test が 1 つだけの file とは見分けられないので、走っていない方に数える。
-    """
-    per_file = Counter(case.get("file") for case in root.iter("testcase"))
-    return sum(
-        per_file[case.get("file")] == 1
-        and case.find("skipped") is None
-        and bool(case.get("name"))
-        and f"/{case.get('file')}".endswith(f"/{case.get('name')}")
-        for case in root.findall("testcase")
-    )
 
 
 def count_ran(root: ET.Element) -> int:
@@ -47,7 +32,7 @@ def count_ran(root: ET.Element) -> int:
     comments = (NODE_COUNT.fullmatch(node.text or "") for node in root if node.tag is ET.Comment)
     summary = {found[1]: int(found[2]) for found in comments if found}
     if len(summary) == 2:
-        return sum(summary.values()) - node_files(root)
+        return sum(summary.values())
     total = 0
     for parent in root.iter():
         ran = sum(case.find("skipped") is None for case in parent.findall("testcase"))
