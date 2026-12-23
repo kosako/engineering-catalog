@@ -1,0 +1,37 @@
+# engineering-catalog の template node-npm が最初の 1 回だけ置いた file。この repo が持ち、自由に変えてよい。
+# https://github.com/kosako/engineering-catalog/blob/{{ _copier_answers._commit }}/docs/bundles/node-npm.md
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# どの step も repo を読むだけなので、token の権限を contents の read に絞る (ci.hardened-workflow の 1)。
+permissions:
+  contents: read
+
+# 同じ PR に新しい push が来たら、古い run を取り消す。group は PR の番号なので、PR どうしは取り消し合わない。
+# main への push は PR の番号を持たず、run ごとに別の group になるので、取り消さない (ci.hardened-workflow の 5)。
+concurrency:
+  group: {% raw %}${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}{% endraw %}
+  cancel-in-progress: true
+
+jobs:
+  # job の名前が check の名前になる。変えるときは、必須の check の設定も直す。
+  test:
+    runs-on: ubuntu-24.04
+    # 止まらなくなった job が、既定の 360 分を使い切らないための上限 (ci.hardened-workflow の 4)。
+    timeout-minutes: 15
+    steps:
+      # 後の step は git の認証を使わないので、token を .git/config に残さない (ci.hardened-workflow の 2)。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # engineering-catalog の部品。pin は Dependabot が上げる。検査を見送るときは値を "false" にし、理由と見直す時期を
+      # 記録に書く。
+      - uses: kosako/engineering-catalog/actions/node-npm-ci@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
+        with:
+          lint-check: "true"
+          format-check: "true"
+          type-check: "true"

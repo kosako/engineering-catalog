@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testsuite name="外" time="0.000656" disabled="0" errors="0" tests="1" failures="0" skipped="0" timestamp="2026-12-23T00:59:02.881Z" hostname="host.invalid">
+		<testsuite name="内" time="0.000507" disabled="0" errors="0" tests="1" failures="0" skipped="0" timestamp="2026-12-23T00:59:02.880Z" hostname="host.invalid">
+			<testcase name="通る" time="0.000212" classname="外.内" file="/repo/test/a.test.mjs"/>
+		</testsuite>
+	</testsuite>
+	<testcase name="test/empty.test.mjs" time="0.023984" classname="test" file="/repo/test/empty.test.mjs"/>
+	<!-- tests 2 -->
+	<!-- suites 2 -->
+	<!-- pass 2 -->
+	<!-- fail 0 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 0 -->
+	<!-- todo 0 -->
+	<!-- duration_ms 35.365209 -->
+</testsuites>

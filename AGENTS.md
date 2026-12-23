@@ -1,22 +1,70 @@
 # Agent 向けの決まり
 
+product の設計を確かめに来たなら、[docs/production-readiness.md](docs/production-readiness.md) を開く。この file は、この repo を直すときに読む。
+
 ## 言語
 
-- 対話と docs は日本語を既定にする。
+- 対話と docs は日本語を既定にする。文は「する」「しない」で言い切り、1 文は 120 字までにする。
 
 ## この repo について
 
-- engineering-catalog は、技術の選定、品質の基準、共有の CI の部品と template を、複数の個人 product で
-  再利用するための repo。目的と持つもの・持たないものは [README.md](README.md) にある。
-- 文の水準は、個人の規模に抑えず、業界や会社にも依らない production の大元に置く。product の性質に合わせた調整
-  (個人で使う product で省く、特定の業界で足す) は、大元と分けて書く。
+- 目的と版の約束は [README.md](README.md)、観点ごとの行き先と持たないものは [docs/README.md](docs/README.md) にある。
+- 文の水準は、個人の規模に抑えず、業界や会社にも依らない production の大元に置く。product の性質に合わせた調整は、
+  大元と分けて「省く、足す」に書く。
+- 1 つの事実は 1 か所に書き、ほかは ID か link で指す。
 - docs では engineering-catalog か Engineering Catalog と書き、「catalog」とだけ略さない。agent-tools の
   catalog (asset の登録の一覧) と混同するため。
+
+## 層と向き
+
+| 層 | 置き場 | 役割 |
+| --- | --- | --- |
+| 1 考え方 | `docs/principles.md` | なぜそうするか |
+| 2 要求 | `docs/requirements/` | 合否のある条件と、性質の定義 |
+| 3 指針 | `docs/guidelines/` | 場面ごとの勧め。合否は無い |
+| 4 技術 | `docs/technologies/` | 選んだ道具と、その役割 |
+| 5 組み合わせ | `docs/bundles/`、`actions/`、`templates/` | ある stack で、要求をどう満たすか |
+| 6 入口と検査 | ほかの全部 | どこから読むか、この repo が崩れていないか |
+
+- 名前を挙げてよいのは、同じ番号か小さい番号の層だけにする。path も、入口の問いのように外側が付けた番号も同じに扱う。
+- 組み合わせの名前は層 5 と 6 だけ、ほかの repo の名前は層 6 だけに書く。`scripts/check_docs.py` は、今ある名前がそのまま書いてある所を見る。
+- 組み合わせを増やすときは、文書、部品、template、見本 (`tests/fixtures/<名前>/`)、部品の test を足し、次を直す。`README.md`、`docs/README.md`、
+  `docs/bundles/README.md`、`copier.yml`、`scripts/tests/test_promises.py`、`.github/` の `self-check.yml`、`repo-baseline.json`、`dependabot.yml`。
+  層 1 から 4 は変えない。例外は、部品が満たすとある条件を満たさないとき。その要求の「今の状態」だけを直す。
+
+## 指針の形
+
+````md
+# design.failure-handling
+
+- 開くとき: 性質 `external`。取り消せない操作を足すとき
+- 考え方: DP-13
+
+(何を決める指針かを 1 文か 2 文で)
+
+## 守ること
+
+1. 外を呼ぶ所に、1 回の期限を書く。(見た 2)
+   - test: 応答しない相手を渡すと、期限で終わる。
+
+## 当てない場面
+
+## 省く、足す
+
+## (話題の節。すること、理由、例)
+
+## 出どころ
+````
+
+- 「守ること」は 10 個までで、file の頭から 50 行以内で終える。1 つずつに、確認の種別 (`機械`、`test`、`記録`、`review`) を付ける。
+- 資料、product、判断のどれかの根拠を示せる文だけを書く。n 個の product で見た文には「(見た n)」、この repo の選択には理由と
+  「(判断)」を付ける。ラベルの無い文は「出どころ」の資料が支える。資料は、開いて読んだものだけを載せる。
+- 入口の問いか、出した後のきっかけから引かれない指針は置かない。問いは 25 を上限にし、足すときは 1 つ外す。(判断)
 
 ## public safety
 
 - この repo は public。tracked な file はすべて公開してよいものとして扱う。
-- private な product の名前、評価の結果、product ごとのアーキテクチャの概要は repo に入れない。repo の外に置く。
+- product の名前は、public なものでも書かず、見た数だけを書く。評価の結果と product ごとの構成の概要は、repo の外に置く。
 - 計画、進捗の記録、private な参照先は repo の外で管理する。手元の参照先は `.agent-context.local.md` に置く。
 - `.agent-context.local.md` は git で追跡しない、user が持つ file。agent は書き換えず、中の private な参照先を
   tracked な file に写さない。
@@ -25,23 +73,18 @@
 ## 開発
 
 - 変更は Issue ごとに小さく保ち、関係の無い整理を混ぜない。
-- 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。
-  CI の zizmor が、tag の pin と、版の comment の食い違いを落とす。版の comment が無いことは見ないので、review で見る。
-  zizmor の版は Dependabot が上げないので、手で上げる (`self-check.yml` の zizmor の版を全部揃える)。
-- template の `ci.yml` の、目印の comment の行 3 つ (部品の pin の行のすぐ上と下、部品の step の最後) は、文も位置も
-  変えない。変えると、Dependabot が先に pin を上げた product や、部品の step の下に自分の job がある product で、
-  `copier update` が競合する (`docs/bundles/python-uv.md` の「目印の行」)。CI の `check_rendered_python_uv.py` が確かめる。
+- README の「版の約束」にある名前と番号は付け替えない。要求の条件と `DP-n` は最後に足し、外すときも番号を残す。
+- 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。zizmor が、tag の pin と、
+  版の comment の食い違いを落とす。comment が無いことは見ないので、review で見る。
+- この repo が使う道具の版は、root の `uv.lock` が持つ。版を出す前に、Dependabot が上げない 3 つを手で直す。uv の版 (部品と `self-check.yml`)、template の `actions/checkout` の pin と版の
+  comment (`self-check.yml` と揃える)、組み合わせの文書の command が指す版。
 - `.github/repo-baseline.json` の `required_checks` は、default branch が必須にする check の名前の一覧。CI の job の
   名前を変える・消すときは、同じ変更で一覧も直す。
 
 ## 確かめ方
 
 ```sh
-uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s scripts/tests -v
-python3 -I -B scripts/self_check.py
-uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B scripts/check_requirements.py
-uv run --no-project --with pyyaml==6.0.2 --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s checks/ci-evidence/tests -v
-uvx --from zizmor==1.33.1 zizmor --min-severity medium .
+scripts/check.sh   # uv と Node.js 26 が要る
 ```
 
-手元で zizmor を token なしで動かすと、版の comment の食い違いの監査 (GitHub の API を読む) は飛びます。その監査は CI で見ます。
+CI の job `self-check` も同じ script を走らせる。手元で token なしに動かすと、版の comment の食い違いの監査だけは飛び、CI で見る。

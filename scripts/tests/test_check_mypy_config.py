@@ -1,7 +1,4 @@
-"""actions/python-uv-ci/check_mypy_config.py の test。標準 library の unittest で走らせる (Python 3.11 以上)。
-
-uv run --no-project --with markdown-it-py==4.2.0 -- python -I -B -m unittest discover -s scripts/tests -v
-"""
+"""actions/python-uv-ci/check_mypy_config.py の test。"""
 
 from __future__ import annotations
 
@@ -70,7 +67,8 @@ class CheckTest(unittest.TestCase):
     def test_overrides_are_not_checked(self) -> None:
         # library ごとの外し方は、要求の条件 5 が決める。この確認では見ない。
         self.assert_passes(
-            GOOD + '\n[[tool.mypy.overrides]]\nmodule = ["example_lib", "example_lib.*"]\nignore_missing_imports = true\n'
+            GOOD
+            + '\n[[tool.mypy.overrides]]\nmodule = ["example_lib", "example_lib.*"]\nignore_missing_imports = true\n'
         )
 
     def test_other_disabled_codes_pass(self) -> None:
@@ -96,7 +94,15 @@ class CheckTest(unittest.TestCase):
                 self.assert_one_error("[tool.mypy] の節が無い")
 
     def test_missing_files(self) -> None:
-        for line in ("", "files = []\n", 'files = ""\n', 'files = "  "\n', 'files = [" "]\n', "files = true\n", 'files = ["a.py", true]\n'):
+        for line in (
+            "",
+            "files = []\n",
+            'files = ""\n',
+            'files = "  "\n',
+            'files = [" "]\n',
+            "files = true\n",
+            'files = ["a.py", true]\n',
+        ):
             with self.subTest(line=line):
                 self.place(f"[tool.mypy]\n{line}disallow_untyped_defs = true\n")
                 self.assert_one_error("files が無い")
@@ -172,7 +178,9 @@ class MainTest(unittest.TestCase):
             (root / "uv.lock").write_text(LOCK, encoding="utf-8")
             code, out = self.run_main(directory)
             self.assertEqual(code, 1)
-            self.assertIn("::error file=pyproject.toml::型の検査の設定: [tool.mypy] の節が無い", out)
+            self.assertIn(
+                "::error file=pyproject.toml::型の検査の設定: [tool.mypy] の節が無い", out
+            )
             self.assertIn("docs/bundles/python-uv.md", out)
             (root / "pyproject.toml").write_text(GOOD, encoding="utf-8")
             code, out = self.run_main(directory)
@@ -185,7 +193,11 @@ class MainTest(unittest.TestCase):
     def test_the_guide_names_real_headings(self) -> None:
         # 誤りの文が案内する節が、組み合わせの文書にあるかを見る (見出しを変えたら、ここで止まる)。
         document = Path(__file__).resolve().parents[2] / "docs/bundles/python-uv.md"
-        headings = {line.lstrip("#").strip() for line in document.read_text(encoding="utf-8").splitlines() if line.startswith("#")}
+        headings = {
+            line.lstrip("#").strip()
+            for line in document.read_text(encoding="utf-8").splitlines()
+            if line.startswith("#")
+        }
         for title in ("型の検査を始める", "検査を見送る"):
             self.assertIn(f"「{title}」", check_mypy_config.GUIDE)
             self.assertIn(title, headings)

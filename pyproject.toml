@@ -1,0 +1,25 @@
+# engineering-catalog 自身の検査が使う道具。版は uv.lock が決め、Dependabot が上げる。
+[project]
+name = "engineering-catalog"
+version = "0.0.0"
+requires-python = ">=3.12"
+
+[dependency-groups]
+dev = ["copier>=9.19", "markdown-it-py>=4.2", "mypy>=2", "pyyaml>=6", "ruff>=0.17", "types-pyyaml>=6", "zizmor>=1.33"]
+
+[tool.uv]
+package = false
+
+# product に配る規則を、この repo にも当てる。
+[tool.ruff]
+extend = "templates/python-uv/ruff-base.toml"
+# 見本は、部品を当てるときに自分の設定で検査する。
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+# 日本語の 1 字は幅 2 で数えられ、説明の文が 50 字で折れる。code の折り返しは整形が見る。
+ignore = ["E501"]
+
+[tool.mypy]
+files = ["actions", "scripts"]
+disallow_untyped_defs = true

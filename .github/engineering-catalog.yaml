@@ -1,0 +1,26 @@
+# engineering-catalog 自身の、技術の選定の記録。形は docs/technologies/README.md の「選定の記録の形」にある。
+schema_version: 1
+selection:
+  fit: >-
+    文書、CI の部品、template を、GitHub の public な repo 1 つから tag で配る。動かす server は無い。
+    ここに書く 3 つは、どれも替えると、配っているものと使う product の両方を直すことになる。
+  technologies:
+    - id: github-actions
+      why: >-
+        使う product の repo が全部 GitHub にあり、CI の部品を composite action として、repo の path と SHA だけで配れる。
+      alternatives: >-
+        選んだときに比べた記録は無い。ほかの CI に替えられるようにする層は作らない。替える予定が無いうちに作ると、部品が複雑になるだけのため。
+      review_when: GitHub の外に repo を置く product が、engineering-catalog を使うと決めたとき
+    - id: copier
+      why: >-
+        file を置いた後も、product が直した所を残して新しい版を当てられる。任意の command を走らせずに使える。
+      alternatives: >-
+        選んだときに比べた記録は無い。file を手で写す案は、ruff の共通の規則の直しが product に届かないので採らない (2026-12-23 に比べた)。
+      review_when: 後の版で届ける file が ruff-base.toml と dependabot.yml の 2 つより減ったとき
+    - id: dependabot
+      why: >-
+        GitHub に付いていて、足す service も鍵も無い。uv、npm、GitHub Actions の 3 つを、同じ 1 つの設定の形で見られる。
+      alternatives: >-
+        選んだときに比べた記録は無い。Renovate は調べていない。
+      review_when: 使う stack の lock を Dependabot が更新できないと分かったとき
+exceptions: []

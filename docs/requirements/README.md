@@ -1,45 +1,71 @@
 # 要求
 
-engineering-catalog が product の repo に求める基準です。stack (言語や道具) に依らない言葉で書きます。
-stack ごとに、どの部品でどう満たすかは [組み合わせ (bundle)](../bundles/) に書きます。
+engineering-catalog が product の repo に求める、合否のある基準。stack (言語や道具) に依らない言葉で書く。どの道具でどう満たすかは
+書かず、組み合わせ (ある stack のための部品、template、文書の 1 組) に任せる。
 
 | ID | 要旨 |
 | --- | --- |
 | [ci.hardened-workflow](ci.hardened-workflow.md) | CI が最小の権限で動き、止まらない job や tag の付け替えで壊れない |
-| [deps.update-automation](deps.update-automation.md) | 依存と action の更新が、決まった道具で、間を置いて届く |
-| [quality.lint-format](quality.lint-format.md) | lint を、手元と CI で同じ設定と同じ版の道具で走らせる |
+| [deps.update-automation](deps.update-automation.md) | 依存と action の更新が、決めた 1 つの道具で、間を置いて届く |
+| [quality.lint-format](quality.lint-format.md) | lint と整形の検査を、手元と CI で同じ設定と同じ版の道具で走らせる |
 | [quality.type-check](quality.type-check.md) | 型の検査を CI で走らせ、本体の code をすべて対象にする |
 | [testing.ci-test-evidence](testing.ci-test-evidence.md) | CI で test を走らせ、結果を後から確かめられる形で残す |
 
 ## 書き方
 
-各要求は、次の節を持ちます。
+各要求は、目的、当てはまる repo、満たす条件、確かめ方、外すときの 5 つの節を持つ。
 
-- 目的
-- 当てはまる repo
-- 満たす条件: 番号を振ります。部品や点検からは「`ci.hardened-workflow` の 3」のように番号で指します。
-- 確かめ方: 条件ごとに、今の状態を次のどれかで書きます。
-  - 今ある検査: 今ある道具 (agent-tools の検査や、この repo の点検 `checks/ci-evidence/` など) で確かめている。検査が条件の一部しか見ないときは、残りを
-    どう見るかも書く。
-  - 部品が満たす: repo にある組み合わせの部品か template が、既定で満たす。
-  - 部品で満たす予定: 組み合わせの部品か template が満たす予定で、まだ repo に無い。作る Issue を書く。部品が入ったら
-    「部品が満たす」に直す。
-  - 組み合わせによる: 満たし方が stack (道具) で違う。どう満たすかは、各組み合わせの文書に書く。
-  - まだ無い: 機械で確かめる仕組みがまだ無く、review で見る。後で作るものは、どこで作るかを書く。
-- 外すとき: その条件を repo が外すときの記録の置き場。
+- 条件は「`ci.hardened-workflow` の 3」のように、ID と番号で指す。
+- `quality.` と `testing.` の要求は、「確かめ方」の表に「今の状態」の列を持ち、次のどちらかで書く。
+  - 部品が満たす: どの組み合わせでも、部品か template が既定で満たす。product が後から変えた所は、「確かめ方」の列のとおりに見る。
+  - 組み合わせによる: 部品が満たすとは言い切れない。どう見るかは、組み合わせの側の文書に書く。
+
+要求にするのは、次の 3 つを全部満たす条件だけにする。
+
+- 外したときの被害が大きいか、元に戻せない。
+- 合否を、機械、test、記録のどれかで言える。読んで見るしか無い条件は、新しく作らない。
+- 当てはまる product を、性質の ID か、repo にあるもので決められる。
+
+## product の性質
+
+どの product に何が当たるかを引くための言葉。ほかの文書は、この ID で指す。今ある 5 本の要求は、性質でなく repo にあるもので決まり、
+当てはまるかは各要求の「当てはまる repo」に書く。
+
+| ID | はいになるとき | repo で見る所 |
+| --- | --- | --- |
+| `data` | 失うと作り直せない data を持つ | migration、DB の接続、利用者が作る file |
+| `people` | 自分以外の人の情報を持つか、外へ送る | 名前、address、投稿、位置、利用者の ID の項目 |
+| `network` | 自分以外の人か、信頼しない相手が network 越しに届く | server の入口、webhook、公開の URL |
+| `unattended` | 人が見ていない間に動く | 定期の起動、常駐、queue の worker |
+| `external` | 外の service を呼ぶか、取り消せない操作をする | HTTP の client、SDK、送信、削除、支払い |
+| `ui` | 自分以外の人が画面で操作する | 画面の code |
+| `publish` | ほかの人が入れて使う物を配るか、code を公開する | package の設定、release の workflow、repo の公開範囲 |
+| `llm` | product の機能として LLM を呼ぶ | LLM の SDK か CLI の呼び出し、prompt の file |
+
+## 確認の種別
+
+何があれば済んだと言えるかを、4 つに分ける。「記録」は、書いて残すものと、やって確かめたことで、
+済んだと言える形が違う。
+
+| 種別 | 済んだと言える形 | 例 |
+| --- | --- | --- |
+| 機械 | CI か設定の検査が落とす | import の検査が、中心から DB の library を読む行を落とす |
+| test | product の test が落ちる。何を渡すと何が起きるかまで書く | 応答しない相手を渡すと、期限で終わる |
+| 記録 (書いて残すもの) | 決めたこと、一覧、Issue など、その項目が挙げる物がある | 「まだ決めないこと」の表に、決める期限の行がある |
+| 記録 (やって確かめたこと) | 日付、commit、したこと、結果の 4 つが揃った 1 行がある | 2027-01-10、`abc1234`、backup から別の場所に戻した、件数が一致 |
+| review | 読んで見るしか無い。人か、書いた本人でない AI が見る | interface の操作が、使う分だけか |
 
 ## 外すときの記録の置き場
 
-- 品質の基準 (lint、format、型の検査、test) を外すときは、product の repo の `.github/engineering-catalog.yaml` に、理由と見直す
-  時期を書きます。形は下の「記録の file の形」にあります。
-- 守りの基準 (CI の権限、pin、更新の道具) を外すときは、public な repo の file には書かず、手元の記録に置きます。守りの
-  抜けを公開しないためです。private な repo も、公開に切り替えたときに漏れないよう、同じ分け方にします。
+- 品質の基準 (`quality.` と `testing.`) を外すときは、product の repo の `.github/engineering-catalog.yaml` に、理由と見直す時期を書く。
+- 守りの基準 (`ci.` と `deps.`) を外すときは、repo の file には書かず、手元の記録に置く。守りの抜けを公開しないため。private な
+  repo も、公開に切り替えたときに漏れないよう、同じ分け方にする。
 
 ### 記録の file の形
 
 ```yaml
 # engineering-catalog の記録の file (engineering-catalog の docs/requirements/README.md)。
-# 使う部品と版は書かない (ci.yml と .copier-answers.yml が正本)。exceptions には、品質の基準の例外だけを書く。
+# 使う部品と版は書かない (ci.yml の pin が正本)。exceptions には、品質の基準の例外だけを書く。
 schema_version: 1
 exceptions:
   - requirement: quality.lint-format
@@ -53,42 +79,29 @@ exceptions:
 | 項目 | 中身 |
 | --- | --- |
 | `schema_version` | この形の版。今は `1` |
-| `requirement` | 要求の ID。この directory の file の名前から `.md` を除いたもの (例: `quality.lint-format`) |
-| `condition` | 外す条件の番号 (要求の文書の「満たす条件」の番号) |
+| `requirement` | 要求の ID (例: `quality.lint-format`) |
+| `condition` | 外す条件の番号 |
 | `decision` | 今は `defer` (今はやらず、後でやる) だけ。ほかの値は、要るときに足す |
 | `reason` | 外す理由を 1 行で |
-| `review_when` | いつ見直すかを 1 行で。日付か、後から読んでも 1 つに決まる出来事で書く (「次の四半期」のように、読む時期で指す先が変わる書き方はしない) |
+| `review_when` | いつ見直すかを 1 行で。日付か、後から読んでも 1 つに決まる出来事で書く。「次の四半期」のようには書かない |
 | `issue` | 戻す作業の Issue の番号 (同じ repo の Issue)。`defer` では必ず書く |
 
-- 最初の例外が出たときか、選定の記録を書くときに作ります。例外が無くなったら、その項目を消します。
-- 同じ file の `selection` に、技術の選定の記録を書きます。形は
-  [技術の項目の README](../technologies/README.md#選定の記録の形) にあります。点検は `selection` を読みません。
-- 例外が 1 つも残らず、選定の記録も無ければ、file も消します。選定の記録があるときは、`exceptions: []` と書いて
-  file を残します。
-- template では配りません。product の PR が書きます。Copier の管理の外なので、`copier update` で競合しません。
-- 使う部品と版は書きません。同じことを 2 か所に書くと、道具が直す側とずれるためです。
-- CI の動きの変更と合わせて書きます。組み合わせが外し方を持つときは、それに従います (例: python-uv では、質問
-  `format_check` か `type_check` の答えを false にする。[組み合わせの文書](../bundles/python-uv.md#検査を見送る))。
-- 記録した条件は、合格に数えません。点検 (`checks/ci-evidence/`) が、CI の動きと記録の食い違い (記録の無い見送り、見送っていない
-  記録) も知らせます。
+- file は product の PR が作り、CI で検査を止める変更と同じ PR で書く。戻したら、その項目を消す。
+- 記録した条件は、合格に数えない。当てはまらない条件は、外したことにならないので書かない。
+- 同じ file の `selection` には、技術の選定の記録を書く。例外が無く、選定の記録だけが残るときは、`exceptions: []` と書く。
+  どちらも無ければ、file を消す。
+
+## 基準を後から当てるとき
+
+1. 今ある誤りは、場所の一覧で外す。一覧は減らすだけで、増やさない。新しい code には、その日から当てる。
+2. 条件の丸ごとの見送りは、場所で分けられないときだけ使う。品質の基準なら記録の file に `defer` で残し、守りの基準なら手元の記録に置く。
 
 ## 条件を変えるとき
 
-要求の条件を変えたら、engineering-catalog の版を上げます。条件が変わらない文章の直し (誤字や説明の足し) では、版を
-上げません。上げ方は [README の「版」](../../README.md#版) にあります。
+要求の ID と条件の番号は、付け替えない。product の記録や外の道具が、版をまたいで同じ条件を指せるようにするため。
 
-条件は、「満たす条件」の節の見出しのすぐ後ろに、1 つの番号付きの list で書きます。点検 (`checks/ci-evidence/`) は、この
-番号を engineering-catalog の tag ごとに読み、採用した版の基準と最新の版の基準を分けて出します。そのため、次の決まりを
-守ります。
-
-- 条件の行は、行の頭から、半角の数字、点、空白、文の順に書きます (`1. 条件`)。番号の頭に 0 を付けません。条件の文には、
-  英数字、ひらがな、カタカナ、漢字を 1 文字以上含めます。
-- 節に置けるのは、番号付きの list 1 つと、その後ろの説明の段落だけです。条件の文と段落には、ふつうの文と行の中の
-  code だけを書きます。HTML、引用、入れ子の list、箇条書き、code block、小見出し、画像は置きません。
-- 番号の形で始まる文 (全角の数字や escape したものを含む) を、段落や条件の続きに置きません。
-- 文書は、CommonMark の parser (markdown-it-py) で読みます。決まりに合わない書き方は、読まずに止めます。
-- 条件の番号は付け替えません。付け替えると、記録の file の `condition` が、版をまたいで別の条件を指してしまいます。
-- 新しい条件は、最後の番号の後ろに足します。
-- 条件を外すときも、番号の行は残し、`3. (外した: v0.5.0) 元の条件の要約` の形で書きます。
-- この形と、「満たす条件」の節が 1 つだけあり、番号が 1 から欠けずに並ぶことは、engineering-catalog の CI
-  (`self-check`) が確かめます。
+- 新しい条件は、最後の番号の後ろに足す。
+- 条件を外すときも、番号の行は残し、`3. (外した: vX.Y.Z) 元の条件の要約` の形で書く。
+- 条件は、「満たす条件」の見出しのすぐ後ろに、1 つの番号付きの list で書く。番号は 1 から欠けずに並べる。説明は list の後ろに書く。
+- 条件を変えたら、engineering-catalog の版を上げる。条件が変わらない文の直しでは上げない。
+- ID の頭の語 (`quality.` など) を増やす前に、それを読む道具が対応しているかを確かめる。道具は、知らない語の要求を読み飛ばしうる。
