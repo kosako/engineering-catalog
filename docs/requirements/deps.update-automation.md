@@ -29,7 +29,7 @@ version updates は新しい版への更新、security updates は脆弱性を�
 | 条件 | 確かめ方 |
 | --- | --- |
 | 1 | review で見る。導入するときに、別の bot の設定 file が無いかと、別の bot の PR が来ていないかを見る |
-| 2 | review で見る。repo にある manifest を全部挙げ、設定と比べる。導入するときと、言語か置き場を足したときに見る |
+| 2 | review で見る。repo にある manifest と、workflow が使う action を挙げ、設定と比べる。導入するときと、言語か置き場を足したときと、更新の設定を変えたときに見る |
 | 3 | review で見る。設定を直したときに見る |
 | 4 | review で見る。設定を直したときに見る |
 
