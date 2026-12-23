@@ -7,7 +7,7 @@ usage: check_junit.py <junit.xml>
 skip でない testcase を数えるだけでは足りない。走っていないものを testcase に書く道具があるためである。
 - pytest の --setup-only と --setup-plan は、走らせない test も書く。testsuite の件数の属性には入れない。
 - node:test は、空の describe と、test の無い file も書く。終わりの comment の件数には、describe を入れない。
-そこで、道具が書いた件数があれば、それも使う。無ければ testcase だけで数える。
+そこで、道具が書いた件数があれば、testcase の数と比べて小さい方を使う。無ければ testcase だけで数える。
 
 標準 library だけで動く。macOS に付く Python 3.9 でも動く。
 """
@@ -17,15 +17,26 @@ from __future__ import annotations
 import re
 import sys
 import xml.etree.ElementTree as ET
+from collections import Counter
 
 NODE_COUNT = re.compile(r"\s*(pass|fail) (\d+)\s*")
 
 
-def is_node_file(case: ET.Element) -> bool:
-    """node:test が file を表す testcase か。名前が、file の path の全体か、"/" で区切った末尾と同じになる。"""
-    name = case.get("name", "")
-    path = "/" + case.get("file", "")
-    return case.get("classname") == "test" and bool(name) and path.endswith("/" + name)
+def node_files(cases: list[ET.Element]) -> list[ET.Element]:
+    """node:test が、test の無い file を表す testcase。
+
+    名前が file の path の全体か、"/" で区切った末尾と同じで、その file の testcase がほかに無い。同じ名前を付けた test か
+    空の describe が 1 つだけの file とは見分けられないので、走っていない方に数える。
+    """
+    per_file = Counter(case.get("file") for case in cases)
+    return [
+        case
+        for case in cases
+        if case.get("name")
+        and f"/{case.get('file')}".endswith(f"/{case.get('name')}")
+        and per_file[case.get("file")] == 1
+        and case.find("skipped") is None
+    ]
 
 
 def count_ran(root: ET.Element) -> int:
@@ -34,7 +45,10 @@ def count_ran(root: ET.Element) -> int:
     comments = (NODE_COUNT.fullmatch(node.text or "") for node in root if node.tag is ET.Comment)
     summary = {found[1]: int(found[2]) for found in comments if found}
     if len(summary) == 2:
-        return sum(summary.values()) - sum(map(is_node_file, root.iter("testcase")))
+        cases = list(root.iter("testcase"))
+        files = len(node_files(cases))
+        ran = sum(case.find("skipped") is None for case in cases)
+        return min(ran, sum(summary.values())) - files
     total = 0
     for parent in root.iter():
         ran = sum(case.find("skipped") is None for case in parent.findall("testcase"))

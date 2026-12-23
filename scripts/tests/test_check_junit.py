@@ -34,7 +34,9 @@ class CheckJunitTest(unittest.TestCase):
             "pytest.xml",
             "pytest-doctest.xml",  # doctest は、file の名前を test の名前にする
             "node-test.xml",
-            "node-test-diagnostic.xml",  # test が "tests 0" という comment を出す
+            "node-test-diagnostic.xml",  # test が "pass 0" という comment を出す
+            "node-test-skip-named-like-file.xml",
+            "node-test-describe-named-like-file.xml",
             "node-test-nested.xml",  # 入れ子の describe と、test の無い file
             "vitest.xml",
         ):
@@ -56,9 +58,10 @@ class CheckJunitTest(unittest.TestCase):
                 self.assertIn(f"testcase は {cases} 件、そのうち skip は {skipped} 件", out)
 
     def test_counts_without_testcases(self) -> None:
-        # 件数の属性だけでは、走ったことにしない。
-        text = '<testsuites><testsuite tests="1" skipped="0"/></testsuites>'
-        self.assertEqual(self.run_text(text)[0], 1)
+        # 件数だけでは、走ったことにしない。
+        for counts in ('<testsuite tests="1" skipped="0"/>', "<!-- pass 1 --><!-- fail 0 -->"):
+            with self.subTest(counts=counts):
+                self.assertEqual(self.run_text(f"<testsuites>{counts}</testsuites>")[0], 1)
 
     def test_testcases_without_counts(self) -> None:
         # 件数を書かない道具では、testcase だけで数える。
