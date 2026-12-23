@@ -1,0 +1,381 @@
+"""scripts/check_docs.py の test。
+
+GOOD は、検査が全部通る小さい repo。検査ごとに 1 か所だけを変え、狙った所見だけが出ることを見る。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import check_docs  # noqa: E402
+
+GUIDE = "docs/guidelines/design.boundaries.md"
+REQUIREMENT = "docs/requirements/quality.lint-format.md"
+BUNDLE = "docs/bundles/python-uv.md"
+SHARED = "docs/bundles/README.md"
+TECHNOLOGIES = "docs/technologies/README.md"
+INDEX = "docs/README.md"
+ENTRY = "docs/production-readiness.md"
+PRINCIPLES = "docs/principles.md"
+
+GOOD = {
+    "README.md": "# engineering-catalog\n\n[目次](docs/README.md)\n",
+    PRINCIPLES: "# 考え方\n\n## DP-1 替えにくい決定に時間を使う\n",
+    "docs/requirements/README.md": """\
+# 要求
+
+## product の性質
+
+| ID | はいになるとき |
+| --- | --- |
+| `data` | 持つ |
+""",
+    REQUIREMENT: """\
+# quality.lint-format
+
+## 満たす条件
+
+1. lint
+2. 同じ版
+3. (外した: v0.5.0) 共通の規則
+4. 整形
+""",
+    GUIDE: """\
+# design.boundaries
+
+- 開くとき: 性質 `data`
+- 考え方: DP-1
+
+## 守ること
+
+1. 向きを守る。
+   - 機械: import の検査が落とす。
+2. 設定を検査する。
+   - test: 誤りの設定で止まる。
+
+## 役割の表
+
+| 役割 | 頼むこと |
+| --- | --- |
+| 記録の置き場 | 残す |
+""",
+    TECHNOLOGIES: """\
+# 技術
+
+| ID | 役割 |
+| --- | --- |
+| `sqlite` | 記録の置き場 |
+| `python` | なし |
+""",
+    SHARED: """\
+# 組み合わせ
+
+## stack に依らない満たし方
+
+| 条件 | どう |
+| --- | --- |
+| `quality.lint-format` の 2 | lock |
+""",
+    BUNDLE: """\
+# python-uv
+
+## 要求をどう満たすか
+
+| 条件 | どう |
+| --- | --- |
+| [quality.lint-format](../requirements/quality.lint-format.md) の 1、4 | ruff |
+""",
+    INDEX: """\
+# 目次
+
+| 観点 | 行き先 |
+| --- | --- |
+| 向き | [守ること](guidelines/design.boundaries.md#守ること) |
+| lint | [quality.lint-format](requirements/quality.lint-format.md) |
+""",
+    ENTRY: """\
+# 出す前の問い
+
+## 問い
+
+| 番号 | 引く先 |
+| --- | --- |
+| A1 | `quality.lint-format` |
+| B1 `data` | [design.boundaries](guidelines/design.boundaries.md) |
+
+## 出した後のきっかけ
+""",
+    "actions/python-uv-ci/action.yml": "name: python-uv-ci\n",
+    "copier.yml": "",
+    "scripts/check.sh": "python3 scripts/check_docs.py\n",
+    ".github/repo-baseline.json": '{"required_checks": ["self-check"]}\n',
+}
+
+
+class CheckTest(unittest.TestCase):
+    def run_with(self, changes: dict[str, str]) -> list[tuple[str, int, str]]:
+        return [(f.path, f.line, f.check) for f in check_docs.check(GOOD | changes)]
+
+    def add(self, path: str, text: str) -> list[tuple[str, int, str]]:
+        """GOOD の file の終わりに text を足して検査する。所見の行は、足した text の中で数える。"""
+        before = GOOD[path].count("\n") + 1
+        found = self.run_with({path: GOOD[path] + "\n" + text + "\n"})
+        return [(p, n - before if p == path and n > before else n, c) for p, n, c in found]
+
+    def swap(self, path: str, old: str, new: str) -> list[tuple[str, int, str]]:
+        self.assertIn(old, GOOD[path])
+        return self.run_with({path: GOOD[path].replace(old, new)})
+
+    def test_good_repo_has_no_findings(self) -> None:
+        self.assertEqual(check_docs.check(GOOD), [])
+
+    # 向き
+
+    def test_inner_document_must_not_name_outer_things(self) -> None:
+        url = "https://github.com/kosako/engineering-catalog/blob/v0.4.0/docs/README.md"
+        for path, text in (
+            (PRINCIPLES, "[要求](requirements/README.md)"),
+            (PRINCIPLES, "`docs/requirements/README.md` を見る"),
+            (GUIDE, "[組み合わせ](../bundles/)"),
+            (GUIDE, f"[目次]({url})"),
+            (GUIDE, "copier.yml を直す"),
+            (GUIDE, "python-uvの例"),
+            (GUIDE, "部品 `python-uv-ci`"),
+            (TECHNOLOGIES, "組み合わせ python-uv が使う"),
+            (BUNDLE, "scripts/check.sh で見る"),
+            (BUNDLE, "agent-tools が見る"),
+            (BUNDLE, "production レール"),
+            (BUNDLE, "`personal-ci-check` の規則"),
+            ("actions/python-uv-ci/action.yml", "# docs/README.md"),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(self.add(path, text), [(path, 1, "向き")])
+
+    def test_allowed_names_are_not_direction_findings(self) -> None:
+        for path, text in (
+            (GUIDE, "[要求](../requirements/README.md)、DP-1、`docs/principles.md`"),
+            (BUNDLE, "`docs/technologies/README.md` と python-uv"),
+            (REQUIREMENT, "`actions/checkout@<SHA> # v7.0.1`"),
+            (
+                GUIDE,
+                "`docs/product.md`、`scripts/`、`AGENTS.md`、`.github/repo-baseline.json`",
+            ),
+            (GUIDE, "[資料](https://example.com/docs/README.md#personal-data)"),
+            (INDEX, "agent-tools の `personal-ci-check`、python-uv"),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(self.add(path, text), [])
+
+    def test_file_outside_the_layer_table(self) -> None:
+        self.assertEqual(self.run_with({"tools/new.py": ""}), [("tools/new.py", 1, "向き")])
+
+    # link
+
+    def test_broken_links(self) -> None:
+        own = "https://github.com/kosako/engineering-catalog/blob/" + "main/"
+        for text in (
+            "[x](none.md)",
+            "[x](../../outside.md)",
+            "[x](principles.md#無い見出し)",
+            "[x](#無い見出し)",
+            '[x](none.md "題名")',
+            "[x]: none.md",
+            own + "docs/none.md",
+            own + "docs/principles.md#無い見出し",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.add(INDEX, text), [(INDEX, 1, "link")])
+
+    def test_broken_url_in_code_file(self) -> None:
+        url = (
+            "https://github.com/kosako/engineering-catalog/blob/" + "main/docs/bundles/python-uv.md"
+        )
+        path = "actions/python-uv-ci/action.yml"
+        self.assertEqual(self.add(path, f"# {url}#要求をどう満たすか"), [])
+        self.assertEqual(self.add(path, f"# {url}#古い見出し"), [(path, 1, "link")])
+
+    def test_good_links(self) -> None:
+        for text in (
+            "[x](principles.md#dp-1-替えにくい決定に時間を使う)",
+            "[x](bundles/) と [y](../README.md) と [z](https://example.com/none.md)",
+            "## `a` と、b\n\n## `a` と、b\n\n[x](#a-とb-1)",
+            "```md\n[題名](URL)\n```",
+            "`[題名](URL)`",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.add(INDEX, text), [])
+
+    def test_heading_in_code_block_is_not_an_anchor(self) -> None:
+        self.assertEqual(self.add(INDEX, "```md\n## 例\n```\n[x](#例)"), [(INDEX, 4, "link")])
+
+    # 番号
+
+    def test_numbers_must_be_in_order(self) -> None:
+        self.assertEqual(self.swap(GUIDE, "2. 設定", "3. 設定"), [(GUIDE, 10, "番号")])
+        self.assertIn((REQUIREMENT, 6, "番号"), self.swap(REQUIREMENT, "2. 同じ版", "1. 同じ版"))
+
+    def test_section_without_items(self) -> None:
+        self.assertEqual(
+            self.swap(GUIDE, "## 守ること", "## 守る"), [(INDEX, 5, "link"), (GUIDE, 1, "番号")]
+        )
+        self.assertIn((REQUIREMENT, 1, "番号"), self.swap(REQUIREMENT, "## 満たす条件", "## 条件"))
+
+    # 名前
+
+    def test_unknown_names(self) -> None:
+        for text in (
+            "`quality.lint-format` の 5",
+            "[quality.lint-format](requirements/quality.lint-format.md) の 3〜5",
+            "`ops.none` の 1",
+            "`design.none` を開く",
+            "DP-2 を見る",
+            "性質 `data`、`none` のとき",
+            "| J1 `none` | 問い |",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual({c for _, _, c in self.add(INDEX, text)}, {"名前"})
+
+    def test_known_names(self) -> None:
+        for text in (
+            "`quality.lint-format` の 1、3〜4。`quality.lint-format` の 5 つの条件。",
+            "DP-1 と `DP-n`。`design.yml`、`quality.lint-format`",
+            "性質 `data` のとき",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.add(INDEX, text), [])
+
+    def test_unknown_role(self) -> None:
+        self.assertEqual(
+            self.swap(TECHNOLOGIES, "| 記録の置き場 |", "| 置き場 |"), [(TECHNOLOGIES, 5, "名前")]
+        )
+
+    # 網羅
+
+    def test_condition_missing_or_twice(self) -> None:
+        self.assertEqual(self.swap(BUNDLE, "の 1、4", "の 1"), [(BUNDLE, 1, "網羅")])
+        self.assertEqual(self.swap(BUNDLE, "の 1、4", "の 1、2、4"), [(BUNDLE, 7, "網羅")])
+        self.assertEqual(
+            self.swap(SHARED, "## stack に依らない満たし方", "## 満たし方"), [(BUNDLE, 1, "網羅")]
+        )
+
+    def test_each_stack_is_checked(self) -> None:
+        self.assertIn(
+            ("docs/bundles/node-npm.md", 1, "網羅"),
+            self.run_with({"docs/bundles/node-npm.md": "# node-npm\n"}),
+        )
+
+    # 一覧、引かれない文書
+
+    def test_document_missing_from_index(self) -> None:
+        self.assertEqual(
+            self.swap(INDEX, "[quality.lint-format](requirements/quality.lint-format.md)", "lint"),
+            [(REQUIREMENT, 1, "一覧")],
+        )
+
+    def test_document_not_asked(self) -> None:
+        self.assertEqual(
+            self.swap(ENTRY, "`quality.lint-format`", "lint"), [(REQUIREMENT, 1, "引かれない文書")]
+        )
+        moved = (
+            GOOD[ENTRY].replace("`quality.lint-format`", "lint")
+            + "\n| 同じ指摘が続く | `quality.lint-format` |\n"
+        )
+        self.assertEqual(self.run_with({ENTRY: moved}), [])
+
+    # 形
+
+    def test_guideline_shape(self) -> None:
+        self.assertEqual(self.swap(GUIDE, "- 開くとき: 性質 `data`\n", ""), [(GUIDE, 1, "形")])
+        self.assertEqual(self.swap(GUIDE, "   - 機械: ", "   - "), [(GUIDE, 8, "形")])
+        self.assertEqual(self.swap(GUIDE, "   - test: ", "   - tests: "), [(GUIDE, 10, "形")])
+
+    def test_rules_must_end_near_the_top(self) -> None:
+        self.assertEqual(self.swap(GUIDE, "\n## 守ること", "\n" * 39 + "\n## 守ること"), [])
+        found = self.swap(GUIDE, "\n## 守ること", "\n" * 40 + "\n## 守ること")
+        self.assertEqual(found, [(GUIDE, 51, "形")])
+
+    def test_at_most_ten_rules(self) -> None:
+        extra = "".join(f"{n}. x\n   - review: y\n" for n in range(3, 12))
+        text = GOOD[GUIDE].replace("で止まる。\n", "で止まる。\n" + extra)
+        self.assertEqual(self.run_with({GUIDE: text}), [(GUIDE, 28, "形")])
+        self.assertEqual(self.run_with({GUIDE: text.replace("11. x\n   - review: y\n", "")}), [])
+
+    # 長さ
+
+    def test_length(self) -> None:
+        limit = check_docs.LIMITS["README.md"]
+        body = GOOD["README.md"]
+        fits = body + "x\n" * (limit - body.count("\n"))
+        self.assertEqual(self.run_with({"README.md": fits}), [])
+        self.assertEqual(
+            self.run_with({"README.md": fits + "x\n"}), [("README.md", limit + 1, "長さ")]
+        )
+
+    def test_document_without_limit(self) -> None:
+        self.assertEqual(
+            self.run_with({"docs/technologies/new.md": "# new\n"}),
+            [("docs/technologies/new.md", 1, "長さ")],
+        )
+
+    def test_length_of_a_directory(self) -> None:
+        limit = check_docs.LIMITS["docs/bundles/"]
+        found = self.run_with({SHARED: GOOD[SHARED] + "x\n" * limit})
+        self.assertEqual([(p, c) for p, _, c in found], [(SHARED, "長さ")])
+
+
+class MainTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def init(self, files: dict[str, str]) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        for path, text in files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text, encoding="utf-8")
+
+    def run_main(self, *argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = check_docs.main(list(argv) or [str(self.root)])
+        return code, out.getvalue()
+
+    def test_exit_codes_and_output(self) -> None:
+        self.init(GOOD)
+        self.assertEqual(self.run_main()[0], 0)
+        with (self.root / INDEX).open("a", encoding="utf-8") as file:
+            file.write("[x](none.md)\n")
+        code, output = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn(f"{INDEX}:7: [link] none.md の先に file が無い。", output)
+
+    def test_deleted_and_ignored_files_are_skipped(self) -> None:
+        self.init(
+            GOOD | {"old.md": "[x](none.md)\n", "ignored.md": "", ".gitignore": "ignored.md\n"}
+        )
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
+        (self.root / "old.md").unlink()
+        self.assertEqual(self.run_main()[0], 0)
+
+    def test_cannot_run(self) -> None:
+        self.assertEqual(self.run_main(str(self.root / "none"))[0], 2)
+        self.assertEqual(self.run_main("a", "b")[0], 2)
+        self.init({})
+        self.assertEqual(self.run_main()[0], 2)
+        (self.root / "a.md").write_bytes(b"\xff")
+        code, output = self.run_main()
+        self.assertEqual(code, 2)
+        self.assertIn("a.md が UTF-8 でない", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

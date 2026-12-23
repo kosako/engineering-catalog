@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""engineering-catalog の文書の検査。標準 library だけで動く。
+
+`python3 -I -B scripts/check_docs.py [root]` で走らせる。所見は 1 件を 1 行で、
+`path:line: [検査] 何が。直し方` の形で出す。
+所見が無ければ 0、あれば 1、file を読めなければ 2 で終わる。
+
+例外の一覧は作らない。文書を直すか、下の表 (LAYERS、LIMITS) を理由とともに直す。
+文の良し悪しは review で見る。
+"""
+
+from __future__ import annotations
+
+import posixpath
+import re
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Iterator
+from itertools import pairwise
+from pathlib import Path, PurePosixPath
+from typing import NamedTuple
+from urllib.parse import unquote
+
+# 層。文書と部品は、自分と同じか小さい番号の path だけを名指しする。"/" で終わる行は、その下の全部。
+LAYERS = {
+    "docs/principles.md": 1,
+    "docs/requirements/": 2,
+    "docs/guidelines/": 3,
+    "docs/technologies/": 4,
+    "docs/bundles/": 5,
+    "actions/": 5,
+    "templates/": 5,
+    "README.md": 6,
+    "AGENTS.md": 6,
+    "CLAUDE.md": 6,
+    "LICENSE": 6,
+    "docs/README.md": 6,
+    "docs/production-readiness.md": 6,
+    "copier.yml": 6,
+    "pyproject.toml": 6,
+    "uv.lock": 6,
+    "checks/": 6,
+    "scripts/": 6,
+    "tests/": 6,
+    ".github/": 6,
+    ".gitignore": 6,
+}
+# 文書の行数の上限。"/" で終わる行は、その directory の文書の全部で、名前のある行を先に使う。上げるときは、その PR に理由を書く。
+LIMITS = {
+    "README.md": 90,
+    "AGENTS.md": 90,
+    "CLAUDE.md": 1,
+    "docs/README.md": 200,
+    "checks/ci-evidence/README.md": 110,
+    "docs/production-readiness.md": 130,
+    "docs/principles.md": 220,
+    "docs/requirements/": 45,
+    "docs/requirements/quality.type-check.md": 60,
+    "docs/requirements/README.md": 140,
+    "docs/guidelines/": 180,
+    "docs/guidelines/design.auth-boundary.md": 210,
+    "docs/guidelines/testing.writing-tests.md": 340,
+    "docs/guidelines/testing.real-conditions.md": 380,
+    "docs/technologies/README.md": 140,
+    "docs/bundles/": 260,
+    # 設定の file 4 つを、1 回で貼れる形で持つ分だけ長い。
+    "docs/bundles/node-npm.md": 270,
+}
+PRINCIPLES = "docs/principles.md"
+INDEX = "docs/README.md"
+ENTRY = "docs/production-readiness.md"
+REQUIREMENTS = "docs/requirements/README.md"
+BOUNDARIES = "docs/guidelines/design.boundaries.md"
+TECHNOLOGIES = "docs/technologies/README.md"
+BUNDLES = "docs/bundles/README.md"
+GUIDE_HEAD, GUIDE_ITEMS = 50, 10
+
+OUTSIDE = re.compile(r"agent-tools|production レール|(?<![A-Za-z0-9_./#-])personal-[a-z]")
+LINK = re.compile(r"\]\(<?([^)\s>]+)[^)]*\)|^\[[^\]]+\]: *(\S+)")
+OWN_URL = re.compile(
+    r"github\.com/kosako/engineering-catalog/(?:blob|tree)/"
+    r"([^/\s]+)/([^\s)#\"'`>]+)(?:#([^\s)\"'`>]+))?"
+)
+PATH = re.compile(r"(?<![A-Za-z0-9_./-])[A-Za-z0-9_.][A-Za-z0-9_./-]*")
+NUMBERS = r"\d+(?:\s*[、,〜～]\s*\d+)*"
+REFERENCE = re.compile(
+    rf"([a-z]+\.[a-z][a-z-]*)`?(?:\]\([^)]*\))? の ({NUMBERS})(?! *[つ個本件行回枚章節段番種点問])"
+)
+PROPERTY = re.compile(r"性質 ((?:`[a-z]+`(?:、| と | か )?)+)|^\| *[A-Z]\d+ (`[a-z]+`) *\|")
+KIND = re.compile(r"\s+- (?:機械|test|記録|review)(?![A-Za-z])")
+
+SUFFIXES = "md|ya?ml|json|toml|py|ts|js|db|xml"
+
+Lines = list[tuple[int, str]]
+Found = Iterator[tuple[str, int, str]]  # path、行、所見と直し方
+
+
+class Finding(NamedTuple):
+    path: str
+    line: int
+    check: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: [{self.check}] {self.message}"
+
+
+def layer(path: str) -> int | None:
+    for prefix, number in LAYERS.items():
+        if path == prefix.rstrip("/") or (prefix.endswith("/") and path.startswith(prefix)):
+            return number
+    return None
+
+
+def names_file(token: str) -> bool:
+    """文の中の文字が、この repo の path と言えるか。
+
+    product の repo にも同じ名前がある path (root の file や directory、.github/ の下) は数えない。
+    """
+    if token.startswith(".github"):
+        return token == ".github/workflows/self-check.yml"
+    return "/" in token or token == "copier.yml"
+
+
+def prose(text: str) -> Lines:
+    """行の番号と文。code block の中は空の行にする。"""
+    out, fence = [], ""
+    for n, line in enumerate(text.splitlines(), 1):
+        mark = re.match(r"\s*(`{3,}|~{3,})", line)
+        if fence:
+            if mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
+                fence = ""
+            line = ""
+        elif mark:
+            fence, line = mark[1], ""
+        out.append((n, line))
+    return out
+
+
+def anchors(text: str) -> set[str]:
+    """GitHub が見出しに付ける anchor。"""
+    seen: Counter[str] = Counter()
+    out = set()
+    for _, line in prose(text):
+        if m := re.match(r"#{1,6} +(.+)", line):
+            title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m[1]).strip().lower()
+            slug = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
+            out.add(f"{slug}-{seen[slug]}" if seen[slug] else slug)
+            seen[slug] += 1
+    return out
+
+
+def rows(lines: Lines) -> Iterator[tuple[int, dict[str, str]]]:
+    """表の行を、列の名前から中身を引ける形で返す。"""
+    header: list[str] = []
+    for n, line in lines:
+        if not line.startswith("|"):
+            header = []
+            continue
+        cells = [c.strip().strip("`") for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+        if not header:
+            header = cells
+        elif not re.fullmatch(r"[|:\- ]+", line):
+            yield n, dict(zip(header, cells, strict=False))
+
+
+def numbered(lines: Lines) -> list[tuple[int, int, str]]:
+    """番号付きの項目の、行の番号、項目の番号、文。"""
+    return [(n, int(m[1]), m[2]) for n, line in lines if (m := re.match(r"(\d+)\. +(.*)", line))]
+
+
+def expand(numbers: str) -> list[int]:
+    """「1、3〜5」を [1, 3, 4, 5] にする。"""
+    out: list[int] = []
+    for part in re.split(r"[、,]", numbers):
+        ends = [int(x) for x in re.split(r"[〜～]", part)]
+        out.extend(range(ends[0], ends[-1] + 1))
+    return out
+
+
+class Docs:
+    """path から中身を引ける file の一式と、文書どうしが参照しあう名前。"""
+
+    def __init__(self, files: dict[str, str]) -> None:
+        self.files = files
+        self.known = set(files) | {str(p) for f in files for p in PurePosixPath(f).parents}
+        self.markdown = {f: t for f, t in files.items() if f.endswith(".md")}
+        self.requirements = self._named("docs/requirements/")
+        self.guidelines = self._named("docs/guidelines/")
+        self.ids = self.requirements | self.guidelines
+        self.stacks = self._named("docs/bundles/")
+        self.conditions = {
+            i: numbered(self.section(f, "満たす条件")) for i, f in self.requirements.items()
+        }
+
+    def _named(self, directory: str) -> dict[str, str]:
+        """directory の文書を、ID (file の名前から .md を除いたもの) から引けるようにする。"""
+        found = {PurePosixPath(f).stem: f for f in self.markdown if f.startswith(directory)}
+        return {i: f for i, f in found.items() if i != "README"}
+
+    def prose(self, path: str) -> Lines:
+        return prose(self.files.get(path, ""))
+
+    def section(self, path: str, title: str) -> Lines:
+        """見出し title から、同じか上の段の次の見出しの前まで。無ければ空。"""
+        out: Lines = []
+        level = 0
+        for n, line in self.prose(path):
+            heading = re.match(r"(#+) +(.+?)\s*$", line)
+            if heading and level and len(heading[1]) <= level:
+                break
+            if heading and not level and heading[2] == title:
+                level = len(heading[1])
+            if level:
+                out.append((n, line))
+        return out
+
+    def links(self, path: str, line: str) -> Iterator[tuple[str, str, str]]:
+        """この repo を指す link の、書いてある文字、指す path、見出し。"""
+        for m in LINK.finditer(re.sub(r"`[^`]*`", "", line)):
+            target = m[1] or m[2]
+            if not re.match(r"[a-z][a-z0-9+.-]*:|//", target):
+                to, _, fragment = unquote(target).partition("#")
+                to = posixpath.join(posixpath.dirname(path), to) if to else path
+                yield target, posixpath.normpath(to), fragment
+
+
+def check_direction(docs: Docs) -> Found:
+    """内側は、外側の path、組み合わせの名前、ほかの repo の名前を書かない。"""
+    names = "|".join(map(re.escape, docs.stacks)) or "(?!)"
+    stack = re.compile(rf"(?<![A-Za-z0-9-])(?:{names})(?![A-Za-z0-9])")
+    for f, text in docs.files.items():
+        own = layer(f)
+        if own is None:
+            yield f, 1, "層の表に無い。置き場を変えるか、scripts/check_docs.py の LAYERS に足す"
+        if own is None or own == 6:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            targets = {to for _, to, _ in docs.links(f, line)} if f in docs.markdown else set()
+            targets |= {unquote(m[2]).rstrip("/") for m in OWN_URL.finditer(line)}
+            rest = OWN_URL.sub("", LINK.sub("]", line))
+            targets |= {t for m in PATH.finditer(rest) if names_file(t := m[0].rstrip("./"))}
+            for to in sorted(t for t in targets & docs.known if (layer(t) or 6) > own):
+                yield f, n, f"層 {own} から層 {layer(to) or 6} の {to} を指す。消すか外側へ移す"
+            if own < 5 and (m := stack.search(rest)):
+                yield f, n, f"組み合わせの名前 {m[0]} がある。組み合わせの文書へ移す"
+            if m := OUTSIDE.search(line):
+                yield f, n, f"ほかの repo の名前 {m[0]} がある。{INDEX} の境目の節へ移す"
+
+
+def check_links(docs: Docs) -> Found:
+    """相対の link と、この repo の main を指す URL の先に、file と見出しがある。"""
+    for f, text in docs.files.items():
+        found = []
+        if f in docs.markdown:
+            found = [(n, *link) for n, line in prose(text) for link in docs.links(f, line)]
+        for n, line in enumerate(text.splitlines(), 1):
+            for m in OWN_URL.finditer(line):
+                if m[1] == "main":
+                    found.append((n, m[0], unquote(m[2]).rstrip("/"), unquote(m[3] or "")))
+        for n, target, to, fragment in found:
+            if to not in docs.known:
+                yield f, n, f"{target} の先に file が無い。今の path に直す"
+            elif fragment and to in docs.markdown and fragment not in anchors(docs.markdown[to]):
+                yield f, n, f"{target} の見出しが {to} に無い。今の見出しに直す"
+
+
+def check_numbers(docs: Docs) -> Found:
+    """「満たす条件」と「守ること」の番号が、1 から欠けずに並ぶ。"""
+    groups = ((docs.requirements, "満たす条件"), (docs.guidelines, "守ること"))
+    for f, title in ((f, title) for group, title in groups for f in group.values()):
+        items = numbered(docs.section(f, title))
+        if not items:
+            yield f, 1, f"節「{title}」に番号付きの項目が無い。「1. 」の形で書く"
+        for want, (n, got, _) in enumerate(items, 1):
+            if got != want:
+                yield f, n, f"「{title}」の {want} 番目が {got} になっている。1 から順に振る"
+                break
+
+
+def check_names(docs: Docs) -> Found:
+    """ID、条件の番号、考え方の番号、性質、役割が、持ち主の文書にある。"""
+    numbers = {i: {got for _, got, _ in items} for i, items in docs.conditions.items()}
+    principles = set(re.findall(r"^#+ (DP-\d+)", docs.files.get(PRINCIPLES, ""), re.M))
+    properties = {r.get("ID") for _, r in rows(docs.section(REQUIREMENTS, "product の性質"))}
+    roles = {r.get("役割") for _, r in rows(docs.section(BOUNDARIES, "役割の表"))} | {"なし"}
+    kinds = "|".join({i.split(".")[0] for i in docs.ids}) or "(?!)"
+    code_id = re.compile(rf"`((?:{kinds})\.(?!(?:{SUFFIXES})`)[a-z][a-z-]*)`")
+    for f, text in docs.markdown.items():
+        for n, line in enumerate(text.splitlines(), 1):
+            for m in REFERENCE.finditer(line):
+                if lost := set(expand(m[2])) - numbers.get(m[1], set()):
+                    yield f, n, f"{m[1]} の {min(lost)} という条件は無い。要求の ID と番号に直す"
+            for i in set(code_id.findall(line)) - set(docs.ids):
+                yield f, n, f"{i} という要求も指針も無い。今ある ID に直す"
+            for dp in set(re.findall(r"(?<![A-Za-z0-9])DP-\d+", line)) - principles:
+                yield f, n, f"{dp} が {PRINCIPLES} に無い。今ある番号に直す"
+            for name in {x for m in PROPERTY.finditer(line) for x in re.findall(r"`(\w+)`", m[0])}:
+                if name not in properties:
+                    yield f, n, f"性質 {name} が {REQUIREMENTS} の表に無い。今ある ID に直す"
+    for n, row in rows(docs.prose(TECHNOLOGIES)):
+        for role in set(row.get("役割", "なし").split("、")) - roles:
+            yield TECHNOLOGIES, n, f"役割「{role}」が {BOUNDARIES} の表に無い。表の名前に直す"
+
+
+def check_coverage(docs: Docs) -> Found:
+    """共通の表と組み合わせの表を合わせると、要求の条件が 1 回ずつ出る。"""
+    want = {
+        (i, number)
+        for i, items in docs.conditions.items()
+        for _, number, text in items
+        if not text.startswith("(外した")
+    }
+
+    def covered(path: str, title: str) -> Iterator[tuple[str, int, int]]:
+        for n, line in docs.section(path, title):
+            if line.startswith("|") and (m := REFERENCE.match(line.lstrip("| [`"))):
+                yield from ((m[1], number, n) for number in expand(m[2]))
+
+    shared = list(covered(BUNDLES, "stack に依らない満たし方"))
+    for path in docs.stacks.values():
+        seen: set[tuple[str, int]] = set()
+        # 共通の表の中の重なりも、組み合わせの文書の 1 行目に出す。
+        everything = [(i, number, 1) for i, number, _ in shared]
+        for i, number, n in [*everything, *covered(path, "要求をどう満たすか")]:
+            if (i, number) in seen:
+                yield path, n, f"{i} の {number} が、{BUNDLES} と合わせて 2 回出る。1 つに減らす"
+            seen.add((i, number))
+        if lost := "、".join(f"{i} の {number}" for i, number in sorted(want - seen)):
+            yield path, 1, f"満たし方が無い: {lost}。この文書か {BUNDLES} の表に足す"
+
+
+def check_index(docs: Docs) -> Found:
+    """目次から、要求と指針の全部に link がある。"""
+    index = {to for _, line in docs.prose(INDEX) for _, to, _ in docs.links(INDEX, line)}
+    for f in docs.ids.values():
+        if f not in index:
+            yield f, 1, f"{INDEX} に link が無い。当たる観点の行に足す"
+
+
+def check_asked(docs: Docs) -> Found:
+    """入口の問いか、きっかけの表が、要求と指針の全部を引く。"""
+    lines = [*docs.section(ENTRY, "問い"), *docs.section(ENTRY, "出した後のきっかけ")]
+    asked = {to for _, line in lines for _, to, _ in docs.links(ENTRY, line)}
+    asked |= {docs.ids.get(i, "") for _, line in lines for i in re.findall(r"`([^`]+)`", line)}
+    for f in docs.ids.values():
+        if f not in asked:
+            yield f, 1, f"{ENTRY} の問いからもきっかけからも引かれない。引く行を足すか消す"
+
+
+def check_shape(docs: Docs) -> Found:
+    """判断するときに読む分が指針の頭にあり、「守ること」の項目ごとに確認の種別がある。"""
+    for f in docs.guidelines.values():
+        if not any(line.startswith("- 開くとき") for _, line in docs.prose(f)[:GUIDE_HEAD]):
+            yield f, 1, f"頭の {GUIDE_HEAD} 行に「- 開くとき」が無い。題の下に足す"
+        rules = [(n, line) for n, line in docs.section(f, "守ること") if line.strip()]
+        items = numbered(rules)
+        if rules and rules[-1][0] > GUIDE_HEAD:
+            yield f, rules[-1][0], f"「守ること」が {GUIDE_HEAD} 行目までに終わらない。例は下へ移す"
+        if len(items) > GUIDE_ITEMS:
+            yield f, items[GUIDE_ITEMS][0], f"「守ること」が {GUIDE_ITEMS} 個を超える。減らす"
+        for (start, _, _), (end, _, _) in pairwise([*items, (sys.maxsize, 0, "")]):
+            if not any(KIND.match(line) for n, line in rules if start <= n < end):
+                yield f, start, "確認の種別が無い。下に「- test: 」など 4 つのどれかを書く"
+
+
+def check_length(docs: Docs) -> Found:
+    """文書ごとの行数の上限を超えない。"""
+    for f, text in docs.markdown.items():
+        count = len(text.splitlines())
+        limit = LIMITS.get(f, LIMITS.get(f"{posixpath.dirname(f)}/"))
+        if limit is None:
+            yield f, 1, "上限の表に無い。消すか、scripts/check_docs.py の LIMITS に足す"
+        elif count > limit:
+            yield f, count, f"上限 {limit} 行を超える。減らすか、理由を書いて LIMITS を上げる"
+
+
+CHECKS = {
+    "向き": check_direction,
+    "link": check_links,
+    "番号": check_numbers,
+    "名前": check_names,
+    "網羅": check_coverage,
+    "一覧": check_index,
+    "引かれない文書": check_asked,
+    "形": check_shape,
+    "長さ": check_length,
+}
+
+
+def check(files: dict[str, str]) -> list[Finding]:
+    docs = Docs(files)
+    return sorted(Finding(f, n, k, text) for k, run in CHECKS.items() for f, n, text in run(docs))
+
+
+def read(root: Path) -> dict[str, str]:
+    """git が追跡する file と、まだ add していない file を読む。手元で消した file は除く。"""
+    command = [
+        "git",
+        "-C",
+        str(root),
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ]
+    names = (
+        subprocess.run(command, check=True, capture_output=True).stdout.decode("utf-8").split("\0")
+    )
+    files = {}
+    for f in sorted(set(names)):
+        if f and (root / f).is_file():
+            try:
+                files[f] = (root / f).read_text(encoding="utf-8")
+            except UnicodeDecodeError as error:
+                raise ValueError(f"{f} が UTF-8 でない ({error})") from error
+    return files
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) > 1:
+        print("usage: check_docs.py [root]", file=sys.stderr)
+        return 2
+    root = Path(argv[0]) if argv else Path(__file__).resolve().parent.parent
+    try:
+        files = read(root)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"check_docs: file を読めない: {error}", file=sys.stderr)
+        return 2
+    if not files:
+        print(f"check_docs: 検査する file が 0 件。root を直す: {root}", file=sys.stderr)
+        return 2
+    findings = check(files)
+    for finding in findings:
+        print(finding)
+    print(f"check_docs: file {len(files)} 件を見た。所見 {len(findings)} 件")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
