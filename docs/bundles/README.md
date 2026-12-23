@@ -49,10 +49,10 @@ python-uv の入力 `pytest-args` は、この約束より前に公開した例�
 template の workflow は新しい file として足し、自分の workflow は書き換えない。自分の job が動く条件、待つ順番、必須の check は、そのまま残る。
 見るのは、次の 2 つの名前だけである。
 
-- workflow の `name:`。自分の workflow にも `CI` があれば、template の方を別の名前にする。同じだと `concurrency` の group が重なり、片方の run が
+- workflow の `name:`。足した workflow と同じ名前が自分の workflow にあれば、足した方を変える。同じだと `concurrency` の group が重なり、片方の run が
   もう片方を取り消す。
-- check の名前 `test`。自分の job の check も `test` なら、その job に `name: own-test` を付ける。job の key は変えないので、`needs:` は切れない。
-  `test` が必須の check だったなら、`own-test` も必須に加える。
+- check の名前 `test`。自分の job の check も `test` なら、その job に、まだ使っていない `name:` (`own-test` など) を付ける。job の key は変えないので、`needs:` は切れない。
+  `test` が必須の check だったなら、付けた名前も必須に加える。
 
 部品を呼ぶ job には、`if:` も `needs:` も付けない。飛ばされた job は、[必須の check では成功になる](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)ため。
 

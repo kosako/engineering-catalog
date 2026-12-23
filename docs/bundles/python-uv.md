@@ -73,12 +73,12 @@ git status --short && git diff -- .github
 自分の `ci.yml` があって、template の `ci.yml` が置かれなかった repo だけの手順である。別の名前の file として足す。
 
 ```sh
-d=$(mktemp -d) &&
+test ! -e .github/workflows/engineering-catalog.yml && d=$(mktemp -d) &&
 uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.0 --defaults --data template=python-uv gh:kosako/engineering-catalog "$d" &&
 sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .github/workflows/engineering-catalog.yml
 ```
 
-この文書の「`ci.yml`」は、以降この file に読み替える。
+この文書の「`ci.yml`」は、以降この file に読み替える。同じ名前の file が既にあれば、何も書かずに止まる。その時は、使っていない名前に替える。
 
 自分の workflow がある repo では、最後に [2 つの名前の重なり](README.md#今ある-ci-の隣に置くとき)を見る。
 
