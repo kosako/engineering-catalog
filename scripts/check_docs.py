@@ -6,7 +6,9 @@
 所見が無ければ 0、あれば 1、file を読めなければ 2 で終わる。
 
 例外の一覧は作らない。文書を直すか、下の表 (LAYERS、LIMITS) を理由とともに直す。
-文の良し悪しは review で見る。
+
+表の「条件」と「番号」の欄は、決まった形だけを受け付ける。文の中は、書いてある名前と番号があるかだけを見て、
+並びや範囲の意味は読まない。文の良し悪しは review で見る。
 """
 
 from __future__ import annotations
@@ -83,8 +85,10 @@ OWN_URL = re.compile(
     r"([^/\s]+)/([^\s)#\"'`>]+)(?:#([^\s)\"'`>]+))?"
 )
 PATH = re.compile(r"(?<![A-Za-z0-9_./-])[A-Za-z0-9_.][A-Za-z0-9_./-]*")
-NUMBERS = r"\d+(?:(?:[、,〜～]| (?:と|か|から) )\d+)*(?!\d)(?! *[つ個本件行回枚章節段番種点問])"
-QUESTION = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d{1,2}(?![A-Za-z0-9])")
+COUNTER = "[つ個本件行回枚章節段番種点問年月日桁]"
+QUESTION = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d+(?![A-Za-z0-9])")
+# 組み合わせの表の「条件」の欄。link か、link の無い ID に、番号を「、」で並べる。
+CELL = re.compile(r"(?:\[(\S+)\]\(\S+\)|(\S+)) の (\d+(?:、\d+)*)")
 PROPERTY = re.compile(r"性質 ((?:`[a-z]+`(?:、| と | か )?)+)|^\| *[A-Z]\d+ (`[a-z]+`) *\|")
 KIND = re.compile(r"\s+- (?:機械|test|記録|review): \S")
 
@@ -168,7 +172,7 @@ def rows(lines: Lines) -> Iterator[tuple[int, dict[str, str]]]:
         ]
         if not header:
             header = cells
-        elif not re.fullmatch(r"[|:\- ]+", line):
+        elif not re.fullmatch(r"[|: ]*-[|:\- ]*", line):
             yield n, dict(zip(header, cells, strict=False))
 
 
@@ -176,19 +180,6 @@ def numbered(lines: Lines) -> list[tuple[int, int, str]]:
     """番号付きの項目の、行の番号、項目の番号、文。"""
     item = re.compile(r" {0,3}(\d+)[.)] +(.*)")
     return [(n, int(m[1]), m[2]) for n, line in lines if (m := item.match(line))]
-
-
-def expand(numbers: str, known: set[int]) -> tuple[list[int], list[str]]:
-    """「1、3〜5」を [1, 3, 4, 5] にする。known に無い番号と、逆さの範囲は、書いてあるまま別に返す。"""
-    good: list[int] = []
-    bad = []
-    for part in re.split(r"[、,]| と | か ", numbers):
-        ends = [int(x) for x in re.split(r"[〜～]| から ", part)]
-        if len(ends) <= 2 and set(ends) <= known and ends[0] <= ends[-1]:
-            good.extend(range(ends[0], ends[-1] + 1))
-        else:
-            bad.append(part)
-    return good, bad
 
 
 class Docs:
@@ -206,14 +197,15 @@ class Docs:
             i: numbered(self.section(f, "満たす条件")) for i, f in self.requirements.items()
         }
         self.numbers = {i: {got for _, got, _ in items} for i, items in self.conditions.items()}
-        self.questions = [
-            (n, m[0], row.get("引く先", ""))
-            for n, row in rows(self.section(ENTRY, "問い"))
-            if (m := QUESTION.match(row.get("番号", "")))
-        ]
+        # 問いの表の行と、そのうち形の合う番号。
+        self.questions = [r for r in rows(self.section(ENTRY, "問い")) if "番号" in r[1]]
+        numbers = (re.fullmatch(r"([A-Z]\d)(?: `[a-z]+`)?", r["番号"]) for _, r in self.questions)
+        self.asked = [m[1] if m else "" for m in numbers]
         self.kinds = "|".join(sorted({i.split(".")[0] for i in self.ids})) or "(?!)"
+        # 「<要求の ID> の 1、2」か「条件 1 から 4」。後ろに数え方の字が付く数は、番号でない。
+        ids = "|".join(map(re.escape, self.requirements)) or "(?!)"
         self.reference = re.compile(
-            rf"(?:\b((?:{self.kinds})\.[a-z][a-z-]*)`?(?:\]\([^)]*\))? の ?(?:条件 )?|条件 )`?({NUMBERS})"
+            rf"(?:({ids})`?(?:\]\([^)]*\))? の ?(?:条件 ?)?|条件 )(`?\d[\d\s`、,〜～とから]*{COUNTER}?)"
         )
 
     def _named(self, directory: str) -> dict[str, str]:
@@ -252,15 +244,20 @@ class Docs:
         found = re.findall(rf"(?<![\w.-])(?:{self.kinds})\.[a-z][a-z-]*", line)
         return {self.ids[i] for i in found if i in self.ids}
 
+    def question_numbers(self, line: str) -> set[str]:
+        """文の中の、問いの表と同じ文字で始まる番号。表に無い番号も返す。"""
+        letters = {i[0] for i in self.asked if i}
+        return {i for i in QUESTION.findall(line) if i[0] in letters}
+
 
 def check_direction(docs: Docs) -> Found:
     """内側は、外側の path、ID、問いの番号、組み合わせの名前、ほかの repo の名前を書かない。"""
     names = "|".join(map(re.escape, docs.stacks)) or "(?!)"
     stack = re.compile(rf"(?<![A-Za-z0-9-])(?:{names})(?![A-Za-z0-9])")
-    # ほかの repo の道具の名前は、境目の節がある目次に書いてあるものを使う。
-    tools = re.findall(r"`(personal-[a-z-]+)`", docs.files.get(INDEX, ""))
+    # ほかの repo の道具の名前は、目次の境目の節に書いてあるものを使う。
+    border = "\n".join(line for _, line in docs.section(INDEX, "agent-tools との境目"))
+    tools = re.findall(r"`(personal-[a-z-]+)`", border)
     outside = re.compile("|".join([OUTSIDE, *(rf"{re.escape(t)}(?![a-z-])" for t in tools)]))
-    questions = {i for _, i, _ in docs.questions}
     for f, text in docs.files.items():
         own = layer(f)
         if own is None:
@@ -271,11 +268,14 @@ def check_direction(docs: Docs) -> Found:
             targets = {to for _, to, _ in docs.links(f, line)} if f in docs.markdown else set()
             targets |= {unquote(m[2]).rstrip("/") for m in OWN_URL.finditer(line)}
             rest = OWN_URL.sub("", LINK.sub("]", line))
-            paths = {posixpath.normpath(m[0].rstrip("./") or ".") for m in PATH.finditer(rest)}
-            targets |= {t for t in paths if names_file(t)} | docs.named(rest)
+            for path in (m[0].rstrip("./") for m in PATH.finditer(rest)):
+                base = posixpath.dirname(f) if path.startswith("../") else ""
+                to = posixpath.normpath(posixpath.join(base, path))
+                targets |= {to} if base or names_file(to) else set()
+            targets |= docs.named(rest)
             for to in sorted(t for t in targets & docs.known if (layer(t) or 6) > own):
                 yield f, n, f"層 {own} から層 {layer(to) or 6} の {to} を指す。消すか外側へ移す"
-            if "問い" in line and (asked := questions & set(QUESTION.findall(rest))):
+            if "問い" in line and (asked := docs.question_numbers(rest)):
                 yield f, n, f"問いの番号 {min(asked)} がある。{ENTRY} からこの文書を引く"
             if own < 5 and (m := stack.search(rest)):
                 yield f, n, f"組み合わせの名前 {m[0]} がある。組み合わせの文書へ移す"
@@ -312,8 +312,10 @@ def check_numbers(docs: Docs) -> Found:
                 yield f, n, f"「{title}」の {want} 番目が {got} になっている。1 から順に振る"
                 break
     seen: set[str] = set()
-    for count, (n, i, _) in enumerate(docs.questions, 1):
-        if i in seen:
+    for count, ((n, _), i) in enumerate(zip(docs.questions, docs.asked, strict=True), 1):
+        if not i:
+            yield ENTRY, n, "問いの番号が「A1」か「B1 `data`」の形でない。その形に直す"
+        elif i in seen:
             yield ENTRY, n, f"問いの番号 {i} が 2 回出る。空いている番号に替える"
         if count == QUESTIONS + 1:
             yield ENTRY, n, f"問いが {QUESTIONS} 個を超える。足すなら 1 つ外す"
@@ -322,8 +324,8 @@ def check_numbers(docs: Docs) -> Found:
 
 def check_names(docs: Docs) -> Found:
     """ID、条件の番号、問いの番号、考え方の番号、性質、役割が、持ち主の文書にある。"""
-    questions = {i for _, i, _ in docs.questions}
-    principles = set(re.findall(r"^#+ (DP-\d+)", docs.files.get(PRINCIPLES, ""), re.M))
+    titles = (found[1] for _, line in docs.prose(PRINCIPLES) if (found := heading(line)))
+    principles = {m[0] for title in titles if (m := re.match(r"DP-\d+", title))}
     properties = {r.get("ID") for _, r in rows(docs.section(REQUIREMENTS, "product の性質"))}
     roles = {r.get("役割") for _, r in rows(docs.section(BOUNDARIES, "役割の表"))} | {"なし"}
     code_id = re.compile(rf"`((?:{docs.kinds})\.(?!(?:{SUFFIXES})`)[a-z][a-z-]*)`")
@@ -332,11 +334,12 @@ def check_names(docs: Docs) -> Found:
             for m in docs.reference.finditer(line):
                 # ID の無い「条件 2」は、その要求の文書の中でだけ、自分の条件を指す。
                 i = m[1] or PurePosixPath(f).stem
-                if m[1] or i in docs.numbers:
-                    for lost in expand(m[2], docs.numbers.get(i, set()))[1]:
-                        yield f, n, f"{i} の {lost} という条件は無い。要求の ID と番号に直す"
-            if f == ENTRY:
-                for i in sorted(set(QUESTION.findall(line)) - questions):
+                known = docs.numbers.get(i, set())
+                for number in re.findall(rf"\d+(?!\d| *{COUNTER})", m[2]) if known else []:
+                    if int(number) not in known:
+                        yield f, n, f"{i} の {number} という条件は無い。要求の ID と番号に直す"
+            if f == ENTRY or "問い" in line:
+                for i in sorted(docs.question_numbers(line) - set(docs.asked)):
                     yield f, n, f"問い {i} が表に無い。今ある番号に直す"
             for i in set(code_id.findall(line)) - set(docs.ids):
                 yield f, n, f"{i} という要求も指針も無い。今ある ID に直す"
@@ -351,26 +354,37 @@ def check_names(docs: Docs) -> Found:
 
 
 def check_coverage(docs: Docs) -> Found:
-    """共通の表と組み合わせの表を合わせると、要求の条件が 1 回ずつ出る。"""
-    want = {
-        (i, number)
+    """要求の「確かめ方」と、共通の表に組み合わせの表を合わせたものに、条件が 1 回ずつ出る。"""
+    active = {
+        i: [number for _, number, text in items if not text.startswith("(外した")]
         for i, items in docs.conditions.items()
-        for _, number, text in items
-        if not text.startswith("(外した")
     }
+    want = {(i, number) for i, numbers in active.items() for number in numbers}
+    for i, f in docs.requirements.items():
+        table = rows(docs.section(f, "確かめ方"))
+        if [row.get("条件") for _, row in table] != [str(number) for number in active[i]]:
+            yield (
+                f,
+                1,
+                "「確かめ方」の表の条件が、「満たす条件」と合わない。1 行に 1 つずつ順に書く",
+            )
 
-    def covered(path: str, title: str) -> Iterator[tuple[str, int, int]]:
-        for n, row in rows(docs.section(path, title)):
-            for m in docs.reference.finditer(row.get("条件", "")):
-                known = docs.numbers.get(m[1], set())
-                yield from ((m[1], number, n) for number in expand(m[2], known)[0])
-
-    shared = list(covered(BUNDLES, "stack に依らない満たし方"))
-    for path in docs.stacks.values():
+    tables = {path: rows(docs.section(path, "要求をどう満たすか")) for path in docs.stacks.values()}
+    tables[BUNDLES] = rows(docs.section(BUNDLES, "stack に依らない満たし方"))
+    cells: dict[str, list[tuple[str, int, int]]] = {path: [] for path in tables}
+    for path, table in tables.items():
+        for n, row in table:
+            m = CELL.fullmatch(row.get("条件", "").replace("`", ""))
+            if m and (i := m[1] or m[2]) in docs.requirements:
+                cells[path] += [(i, int(number), n) for number in m[3].split("、")]
+            else:
+                yield path, n, "条件の欄が「<要求の ID> の 1、2」の形でない。その形に直す"
+    shared = cells.pop(BUNDLES)
+    for path, own in cells.items():
         seen: set[tuple[str, int]] = set()
         # 共通の表の中の重なりも、組み合わせの文書の 1 行目に出す。
         everything = [(i, number, 1) for i, number, _ in shared]
-        for i, number, n in [*everything, *covered(path, "要求をどう満たすか")]:
+        for i, number, n in [*everything, *own]:
             if (i, number) in seen:
                 yield path, n, f"{i} の {number} が、{BUNDLES} と合わせて 2 回出る。1 つに減らす"
             seen.add((i, number))
@@ -388,7 +402,7 @@ def check_index(docs: Docs) -> Found:
 
 def check_asked(docs: Docs) -> Found:
     """入口の問いか、きっかけの表が、要求と指針の全部を引く。"""
-    cells = [cell for _, _, cell in docs.questions]
+    cells = [row.get("引く先", "") for _, row in docs.questions]
     cells += [row.get("開く所", "") for _, row in rows(docs.section(ENTRY, "出した後のきっかけ"))]
     asked = {f for cell in cells for f in docs.named(cell)}
     for f in docs.ids.values():
@@ -399,9 +413,10 @@ def check_asked(docs: Docs) -> Found:
 def check_shape(docs: Docs) -> Found:
     """判断するときに読む分が指針の頭にあり、「守ること」の項目ごとに確認の種別がある。"""
     for f in docs.guidelines.values():
-        for field in ("- 開くとき: ", "- 考え方: "):
-            if not any(line.startswith(field) for _, line in docs.prose(f)[:GUIDE_HEAD]):
-                yield f, 1, f"頭の {GUIDE_HEAD} 行に「{field}」が無い。題の下に足す"
+        head = docs.prose(f)[:GUIDE_HEAD]
+        for field, value in (("- 開くとき: ", r"\S"), ("- 考え方: ", r".*DP-\d")):
+            if not any(re.match(field + value, line) for _, line in head):
+                yield f, 1, f"頭の {GUIDE_HEAD} 行に、中身のある「{field}」が無い。題の下に書く"
         rules = [(n, line) for n, line in docs.section(f, "守ること") if line.strip()]
         items = numbered(rules)
         if rules and rules[-1][0] > GUIDE_HEAD:
