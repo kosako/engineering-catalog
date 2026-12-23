@@ -76,7 +76,7 @@ exceptions: []
 - `alternatives` は空にしない。比べていないか、記録が残っていなければ、そう書く。後から比べたら、その日付を添える。
 - `exceptions: []` は、例外が無くても書く。無い file を、読む道具が誤りとして扱うため。例外の形は [要求の README](../requirements/README.md#記録の-file-の形) にある。
 - 使う部品と版は書かない。`ci.yml` と lock が正本になる。
-- public な repo では、守りの抜けに当たることを書かない ([外すときの記録の置き場](../requirements/README.md#外すときの記録の置き場))。
+- 守りの抜けに当たることは書かない ([外すときの記録の置き場](../requirements/README.md#外すときの記録の置き場))。
 
 まだ選んでいないものは、ここに書かない。書く所は [design.boundaries](../guidelines/design.boundaries.md#決めたことと決めていないこと) にある。
 
