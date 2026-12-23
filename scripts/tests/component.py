@@ -1,4 +1,4 @@
-"""部品 (composite action) の run の step を、GitHub と同じ shell の options で、見本の directory の中で順に走らせる。
+"""template を描き、部品 (composite action) の run の step を、GitHub と同じ shell の options で順に走らせる。
 
 GitHub の上では、止まった step の名前を外から読めず、同じ job で結果の artifact を 2 回残せないので、壊した見本は
 これで見る。uses の step は飛ばす。
@@ -9,14 +9,44 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from unittest import mock
 
 import yaml
+from copier import run_copy
+from copier.errors import DirtyLocalWarning
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # 見本は 1 つずつ別の directory で動くので、並べて走らせる。数は、GitHub の runner の CPU の数に合わせた。
 WORKERS = 4
 
 SHELL = ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c"]
+
+
+@contextmanager
+def isolated_git() -> Iterator[None]:
+    """user の git の設定 (hook や署名) を、描く repo に効かせない。commit していない変更も描けるようにする。"""
+    identity = {
+        f"GIT_{role}_{key}": value
+        for role in ("AUTHOR", "COMMITTER")
+        for key, value in (("NAME", "test"), ("EMAIL", "test@example.invalid"))
+    }
+    with (
+        mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, **identity}),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("ignore", DirtyLocalWarning)
+        yield
+
+
+def render(template: str, product: Path) -> None:
+    """今の作業 tree の template を、product に描く。"""
+    with isolated_git():
+        run_copy(str(ROOT), product, {"template": template}, vcs_ref="HEAD", quiet=True)
 
 
 def run_component(action: Path, project: Path, given: dict[str, str]) -> tuple[str | None, str]:

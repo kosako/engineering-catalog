@@ -66,10 +66,11 @@ git status --short && git diff -- .github
 
 - `ci.yml` が既にあれば、template は書き換えない。無ければ置く。
 - `dependabot.yml` は置き換わる。自分で足していた設定は、差分を見て戻す。
+- 更新の bot がほかに動いていないかを、設定の file と最近の PR で見る。動いていれば、どちらか 1 つにする。
 
 ### 2. 自分の `ci.yml` に job `test` を足す
 
-`ci.yml` が既にあった repo だけの手順である。template の `ci.yml` を表示し、`permissions`、`concurrency`、job `test` を写す。
+`ci.yml` が既にあった repo だけの手順である。template の `ci.yml` を表示し、`on`、`permissions`、`concurrency`、job `test` を写す。
 
 ```sh
 d=$(mktemp -d) &&
@@ -77,8 +78,7 @@ uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.0 --defaults --data
 cat "$d/.github/workflows/ci.yml"
 ```
 
-自分にも job `test` があれば、その lint、型、test の step を、部品を呼ぶ step に替える。DB の server が要る test は、別の名前の job に分ける。
-ほかの job のうち、部品と同じ検査をするものは消す。残す job は、[ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 2、3、4 に合わせる。
+写したら、[今ある CI に合わせるとき](README.md#今ある-ci-に合わせるとき)のとおりに、自分の job を直す。
 `grep -n 'actions/python-uv-ci@' .github/workflows/ci.yml` で何も出なければ、部品はまだ入っていない。
 
 ### 3. 設定を書く
@@ -207,11 +207,10 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
 
 1. Dependabot が出した、部品の pin を上げる PR を merge する。先に release の説明の頭を読み、新しく落ちる場合があれば直す。
 2. 別の branch で、ほかの file (`ruff-base.toml`、`dependabot.yml`) を同じ版に上げる。作業中の変更が無い状態で走らせる。
+   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。
 
    ```sh
-   v=$(sed -n 's/.*python-uv-ci@[0-9a-f]\{40\} # \(v[0-9.]*\).*/\1/p' .github/workflows/ci.yml | head -n 1) &&
-   test -n "$v" &&
-   uvx --from copier==9.19.1 copier update --defaults --vcs-ref "$v" &&
+   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.0 &&
    git status --short
    ```
 

@@ -44,13 +44,24 @@ python-uv の入力 `pytest-args` は、この約束より前に公開した例�
 
 `ci.yml` は product の file である。template は最初の 1 回だけ置き、後の版では触らない。守りの直しが要る版では、release の説明に手で直すことを書く。
 
+## 今ある CI に合わせるとき
+
+自分の `ci.yml` に template の `on`、`permissions`、`concurrency`、job `test` を写した後、次を見る。
+
+- `on` の `pull_request` に、`paths` や `branches` の絞り込みを付けない。走らなかった PR では、必須の check が
+  [待ちのまま残り、merge できない](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)。
+- 自分にも job `test` があれば、その lint、型、test の step を、部品を呼ぶ step に替える。`name:` は check の名前を変えるので消す。
+  `if:` も消す。飛ばされた job は、必須の check では成功になるため。
+- DB の server が要る test は、別の名前の job に分ける。ほかの job のうち、部品と同じ検査をするものは消す。
+- 残す job は、[ci.hardened-workflow](../requirements/ci.hardened-workflow.md) の 2、3、4 に合わせる。
+
 ## stack がまだ無いとき
 
 Go や Swift など、組み合わせの無い stack は、次の 4 つから始める。
 
 1. stack に依らない要求 (`ci.hardened-workflow`、`deps.update-automation`) は、そのまま当てる。
 2. `quality.` と `testing.` の要求は、上の約束の 2 から 5 に合わせて自分の `ci.yml` に書く。job の名前は `test`、結果は JUnit XML にする。
-3. 満たせない条件は、[記録の file](../requirements/README.md#記録の-file-の形) に `defer` で残す。
+3. 満たせない条件は、[外すときの記録の置き場](../requirements/README.md#外すときの記録の置き場) に従って残す。守りの条件は repo に書かない。
 4. product の `AGENTS.md` を、下の例の形で書く。
 
 組み合わせができたら、job の中身を部品を呼ぶ 1 行に替える。名前と結果の形が同じなので、必須の check の設定は変わらない。

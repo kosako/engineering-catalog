@@ -6,20 +6,17 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import tempfile
 import tomllib
 import unittest
-import warnings
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import yaml
+from component import isolated_git, render
 from copier import run_copy, run_update
-from copier.errors import DirtyLocalWarning
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,6 +32,8 @@ HEADINGS = {
     "docs/bundles/python-uv.md": {"型の検査を始める", "検査を見送る"},
     "docs/requirements/README.md": {"記録の file の形", "外すときの記録の置き場"},
 }
+# 要求の文書の節。ほかの repo の監査が、この見出しで条件を読む。
+SECTIONS = ["目的", "当てはまる repo", "満たす条件", "確かめ方", "外すとき"]
 
 
 def load(path: Path) -> Any:
@@ -81,6 +80,14 @@ class PromisesTest(unittest.TestCase):
             text = (ROOT / path).read_text(encoding="utf-8")
             self.assertLessEqual(wanted, set(re.findall(r"^#+ (.+)$", text, re.M)), path)
 
+    def test_requirement_sections(self) -> None:
+        paths = [p for p in ROOT.glob("docs/requirements/*.md") if p.name != "README.md"]
+        self.assertTrue(paths)
+        for path in paths:
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertEqual(re.findall(r"^## (.+)$", text, re.M), SECTIONS)
+
     def test_required_checks_are_jobs(self) -> None:
         baseline = json.loads((ROOT / ".github/repo-baseline.json").read_text(encoding="utf-8"))
         jobs = load(ROOT / ".github/workflows/self-check.yml")["jobs"]
@@ -104,8 +111,13 @@ class PromisesTest(unittest.TestCase):
         for path in [ROOT / ".github/workflows/self-check.yml", *templates]:
             text = path.read_text(encoding="utf-8")
             checkouts |= set(re.findall(r"actions/checkout@.*", text))
-            for line in re.findall(r"uses: kosako/engineering-catalog/.*", text):
-                self.assertTrue(line.endswith(" # {{ _copier_answers._commit }}"), line)
+            if path in templates:
+                name = path.relative_to(ROOT / "templates").parts[0]
+                pin = "@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}"
+                self.assertEqual(
+                    re.findall(r"uses: kosako/(.*)", text),
+                    [f"engineering-catalog/actions/{name}-ci{pin}"],
+                )
         self.assertEqual(len(checkouts), 1, checkouts)
         self.assertRegex(checkouts.pop(), r"^actions/checkout@[0-9a-f]{40} # v[0-9.]+$")
 
@@ -114,17 +126,7 @@ class TemplateTest(unittest.TestCase):
     """template を、今の作業 tree から描いて見る。"""
 
     def setUp(self) -> None:
-        # user の git の設定 (hook や署名) を、描く repo に効かせない。
-        identity = {
-            f"GIT_{role}_{key}": value
-            for role in ("AUTHOR", "COMMITTER")
-            for key, value in (("NAME", "test"), ("EMAIL", "test@example.invalid"))
-        }
-        patch = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, **identity})
-        patch.start()
-        self.addCleanup(patch.stop)
-        # commit していない変更も、描いて見る。
-        warnings.simplefilter("ignore", DirtyLocalWarning)
+        self.enterContext(isolated_git())
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.product = Path(directory.name).resolve() / "product"
@@ -133,12 +135,14 @@ class TemplateTest(unittest.TestCase):
         for template in ECOSYSTEMS:
             with self.subTest(template=template):
                 product = self.product / template
-                run_copy(str(ROOT), product, {"template": template}, vcs_ref="HEAD", quiet=True)
-                self.check_ci(load(product / ".github/workflows/ci.yml"), template + "-ci")
+                render(template, product)
+                self.check_ci(product / ".github/workflows/ci.yml", template + "-ci")
                 self.check_dependabot(load(product / ".github/dependabot.yml"), template)
 
-    def check_ci(self, ci: Any, component: str) -> None:
+    def check_ci(self, path: Path, component: str) -> None:
+        ci = load(path)
         # PyYAML は、key の on を真偽値の true と読む。
+        self.assertIn("\non:\n", path.read_text(encoding="utf-8"))
         self.assertEqual(ci[True], {"pull_request": None, "push": {"branches": ["main"]}})
         self.assertEqual(ci["permissions"], {"contents": "read"})
         self.assertEqual(
@@ -155,6 +159,8 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
         self.assertEqual(job["timeout-minutes"], 15)
         checkout, call = job["steps"]
+        for step in (checkout, call):
+            self.assertEqual(set(step), {"uses", "with"})
         self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
         self.assertEqual(checkout["with"], {"persist-credentials": False})
         self.assertRegex(
@@ -169,6 +175,7 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(set(updates), ECOSYSTEMS[template])
         for update in updates.values():
             self.assertEqual(update["directory"], "/")
+            self.assertIn(update["schedule"]["interval"], {"weekly", "monthly"})
             self.assertEqual(update["cooldown"], {"default-days": 7})
             self.assertEqual(
                 update["groups"],
@@ -179,25 +186,23 @@ class TemplateTest(unittest.TestCase):
             )
 
     def test_update_from_v0_3_0(self) -> None:
-        # v0.3.0 は ci.yml を template が書く形だった。pin を先に上げ、自分の job を足した repo でも競合しない。名前を変えた
-        # repo に ci.yml を作り直すこともしない。
-        for name in ("ci.yml", "test.yml"):
-            with self.subTest(name=name):
-                self.check_update(self.product / name, name)
+        # v0.3.0 は ci.yml を template が書く形だった。何も変えていない repo でも、ci.yml を消さない。pin を先に上げ、自分の
+        # job を足した repo でも競合しない。名前を変えた repo に、ci.yml を作り直すこともしない。
+        own_job = "  mine:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo mine\n"
+        for name, own in (("ci.yml", ""), ("ci.yml", own_job), ("test.yml", own_job)):
+            with self.subTest(name=name, own=own):
+                self.check_update(self.product / f"{len(own)}-{name}", name, own)
 
-    def check_update(self, product: Path, name: str) -> None:
+    def check_update(self, product: Path, name: str, own: str) -> None:
         answers = {"template": "python-uv", "type_check": False}
         run_copy(str(ROOT), product, answers, vcs_ref="v0.3.0", defaults=True, quiet=True)
         workflows = product / ".github/workflows"
-        pinned, count = re.subn(
-            r"(python-uv-ci)@.+",
-            rf"\1@{'0' * 40} # v9.9.9",
-            (workflows / "ci.yml").read_text(encoding="utf-8"),
-        )
-        self.assertEqual(count, 1)
-        own_job = "  mine:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo mine\n"
+        before = (workflows / "ci.yml").read_text(encoding="utf-8")
+        if own:
+            before, count = re.subn(r"(python-uv-ci)@.+", rf"\1@{'0' * 40} # v9.9.9", before)
+            self.assertEqual(count, 1)
         (workflows / "ci.yml").rename(workflows / name)
-        (workflows / name).write_text(pinned + own_job, encoding="utf-8")
+        (workflows / name).write_text(before + own, encoding="utf-8")
         git(product, "init", "--quiet")
         git(product, "add", "--all")
         git(product, "commit", "--quiet", "--message", "adopt")
@@ -205,8 +210,12 @@ class TemplateTest(unittest.TestCase):
         run_update(product, vcs_ref="HEAD", defaults=True, overwrite=True, quiet=True)
 
         self.assertEqual([path.name for path in workflows.iterdir()], [name])
-        self.assertEqual((workflows / name).read_text(encoding="utf-8"), pinned + own_job)
+        self.assertEqual((workflows / name).read_text(encoding="utf-8"), before + own)
+        recorded = load(product / ".copier-answers.yml")
+        self.assertEqual(recorded["template"], "python-uv")
+        self.assertNotEqual(recorded["_commit"], "v0.3.0")
         changed = {line[3:] for line in git(product, "status", "--porcelain").splitlines()}
+        self.assertIn(".copier-answers.yml", changed)
         self.assertLessEqual(
             changed, {".copier-answers.yml", ".github/dependabot.yml", "ruff-base.toml"}
         )
