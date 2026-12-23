@@ -30,39 +30,41 @@ class CheckJunitTest(unittest.TestCase):
 
     def test_some_tests_ran(self) -> None:
         # 落ちた test を含む。成否は test の道具が知らせるので、ここでは見ない。
-        for name in ("pytest.xml", "node-test.xml", "vitest.xml"):
+        for name in (
+            "pytest.xml",
+            "pytest-doctest.xml",  # doctest は、file の名前を test の名前にする
+            "node-test.xml",
+            "node-test-diagnostic.xml",  # test が "tests 0" という comment を出す
+            "node-test-nested.xml",  # 入れ子の describe と、test の無い file
+            "vitest.xml",
+        ):
             with self.subTest(name=name):
                 self.assertEqual(run(FIXTURES / name), (0, ""))
 
-    def test_all_skipped(self) -> None:
-        code, out = run(FIXTURES / "all-skipped.xml")
-        self.assertEqual(code, 1)
-        self.assertIn("2 件が全部 skip", out)
+    def test_nothing_ran(self) -> None:
+        for name, cases, skipped in (
+            ("all-skipped.xml", 2, 2),
+            ("pytest-setup-only.xml", 1, 0),
+            ("pytest-setup-only-with-skip.xml", 2, 1),
+            ("node-test-empty-file.xml", 1, 0),
+            ("node-test-empty-describe.xml", 1, 0),
+            ("node-test-empty-describe-with-skip.xml", 2, 1),
+        ):
+            with self.subTest(name=name):
+                code, out = run(FIXTURES / name)
+                self.assertEqual(code, 1)
+                self.assertIn(f"testcase は {cases} 件、そのうち skip は {skipped} 件", out)
 
-    def test_no_tests(self) -> None:
-        # 件数の属性は使わない。属性が 1 件と書いていても、要素が無ければ落とす。
-        code, out = self.run_text('<testsuites><testsuite tests="1"/></testsuites>')
-        self.assertEqual(code, 1)
-        self.assertIn("0 件", out)
+    def test_counts_without_testcases(self) -> None:
+        # 件数の属性だけでは、走ったことにしない。
+        text = '<testsuites><testsuite tests="1" skipped="0"/></testsuites>'
+        self.assertEqual(self.run_text(text)[0], 1)
 
-    def test_node_test_file_without_tests(self) -> None:
-        code, out = run(FIXTURES / "node-test-empty-file.xml")
-        self.assertEqual(code, 1)
-        self.assertIn("0 件", out)
-
-    def test_node_test_empty_describe(self) -> None:
-        code, out = run(FIXTURES / "node-test-empty-describe.xml")
-        self.assertEqual(code, 1)
-        self.assertIn("0 件", out)
-
-    def test_pytest_that_only_plans(self) -> None:
-        code, out = run(FIXTURES / "pytest-setup-only.xml")
-        self.assertEqual(code, 1)
-        self.assertIn("0 件", out)
-
-    def test_pytest_doctest_file(self) -> None:
-        # doctest は、file の名前を test の名前にする。node:test の file の行とは分ける。
-        self.assertEqual(run(FIXTURES / "pytest-doctest.xml"), (0, ""))
+    def test_testcases_without_counts(self) -> None:
+        # 件数を書かない道具では、testcase だけで数える。
+        self.assertEqual(self.run_text("<testsuite><testcase/></testsuite>"), (0, ""))
+        skipped = "<testsuite><testcase><skipped/></testcase></testsuite>"
+        self.assertEqual(self.run_text(skipped)[0], 1)
 
     def test_unreadable(self) -> None:
         unknown, multibyte = (f'<?xml version="1.0" encoding="{e}"?><a/>' for e in ("foo", "cp932"))
@@ -73,15 +75,18 @@ class CheckJunitTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("::error::test の結果を読めない", out)
 
-    def test_file_as_testcase_is_not_a_test(self) -> None:
-        for name in ("/repo/test/a.test.js", "test/a.test.js", "a.test.js"):
+    def test_node_test_file_names(self) -> None:
+        # test の無い file の名前は、起動の仕方で変わる。最後の 1 つは、末尾が似ているだけの test。
+        counts = "<!-- pass 1 --><!-- fail 0 -->"
+        for name, code in (
+            ("/repo/test/a.test.js", 1),
+            ("test/a.test.js", 1),
+            ("a.test.js", 1),
+            ("s", 0),
+        ):
             with self.subTest(name=name):
                 case = f'<testcase name="{name}" classname="test" file="/repo/test/a.test.js"/>'
-                self.assertEqual(self.run_text(f"<testsuites>{case}</testsuites>")[0], 1)
-
-    def test_name_that_only_ends_like_the_file(self) -> None:
-        case = '<testcase name="s" classname="test" file="/repo/test/a.test.js"/>'
-        self.assertEqual(self.run_text(f"<testsuites>{case}</testsuites>")[0], 0)
+                self.assertEqual(self.run_text(f"<testsuites>{case}{counts}</testsuites>")[0], code)
 
 
 if __name__ == "__main__":

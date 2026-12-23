@@ -2,21 +2,23 @@
 
 usage: check_junit.py <junit.xml>
 
-testcase の要素を数え、skip でないものが 0 件なら exit 1 で終わる。test の成否は、test の道具の終了 code で見る。
-testsuite の件数の属性は、道具によって欠けたり、外側の testcase を含まなかったりするので、数には使わない。
-走っていない testcase を書く道具が 2 つあるので、次だけは除く。
+走った test が 0 件なら exit 1 で終わる。test の成否は、test の道具の終了 code で見る。
 
-- pytest の --setup-only と --setup-plan は、走らせない test も testcase に書く。件数の属性が 0 の testsuite の中は数えない。
-- node:test は、test の無い file を、file の path を名前にした testcase で書く。空の describe も testcase で書くが、
-  そのときは終わりの comment の件数が 0 になる。
+skip でない testcase を数えるだけでは足りない。走っていないものを testcase に書く道具があるためである。
+- pytest の --setup-only と --setup-plan は、走らせない test も書く。testsuite の件数の属性には入れない。
+- node:test は、空の describe と、test の無い file も書く。終わりの comment の件数には、describe を入れない。
+そこで、道具が書いた件数があれば、それも使う。無ければ testcase だけで数える。
 
 標準 library だけで動く。macOS に付く Python 3.9 でも動く。
 """
 
 from __future__ import annotations
 
+import re
 import sys
 import xml.etree.ElementTree as ET
+
+NODE_COUNT = re.compile(r"\s*(pass|fail) (\d+)\s*")
 
 
 def is_node_file(case: ET.Element) -> bool:
@@ -26,30 +28,37 @@ def is_node_file(case: ET.Element) -> bool:
     return case.get("classname") == "test" and bool(name) and path.endswith("/" + name)
 
 
-def tests(root: ET.Element) -> list[ET.Element]:
-    """走ったか、skip した testcase。"""
-    if any(
-        node.tag is ET.Comment and (node.text or "").strip() == "tests 0" for node in root.iter()
-    ):
-        return []
-    empty = [suite for suite in root.iter("testsuite") if suite.get("tests") == "0"]
-    planned = {case for suite in empty for case in suite.iter("testcase")}
-    return [c for c in root.iter("testcase") if c not in planned and not is_node_file(c)]
+def count_ran(root: ET.Element) -> int:
+    """走った test の数。"""
+    # node:test の集計。test が自分で出した comment も並ぶので、最後のものを使う。
+    comments = (NODE_COUNT.fullmatch(node.text or "") for node in root if node.tag is ET.Comment)
+    summary = {found[1]: int(found[2]) for found in comments if found}
+    if len(summary) == 2:
+        return sum(summary.values()) - sum(map(is_node_file, root.iter("testcase")))
+    total = 0
+    for parent in root.iter():
+        ran = sum(case.find("skipped") is None for case in parent.findall("testcase"))
+        tests, skipped = parent.get("tests"), parent.get("skipped")
+        if tests is not None and skipped is not None:
+            ran = min(ran, int(tests) - int(skipped))
+        total += max(ran, 0)
+    return total
 
 
 def problem(path: str) -> str | None:
     """落とす理由を返す。走った test があれば None。"""
     try:
         parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
-        cases = tests(ET.parse(path, parser).getroot())
+        root = ET.parse(path, parser).getroot()
+        ran = count_ran(root)
     except (OSError, ET.ParseError, LookupError, ValueError) as error:
-        # 後ろの 2 つは、XML の文字 code の宣言を読めないとき。
+        # 後ろの 2 つは、XML の文字 code の宣言か、件数の属性を読めないとき。
         return f"test の結果を読めない: {error}"
-    if not cases:
-        return "test が 0 件"
-    if all(case.find("skipped") is not None for case in cases):
-        return f"走った test が無い ({len(cases)} 件が全部 skip)"
-    return None
+    if ran > 0:
+        return None
+    cases = list(root.iter("testcase"))
+    skipped = sum(case.find("skipped") is not None for case in cases)
+    return f"走った test が無い (testcase は {len(cases)} 件、そのうち skip は {skipped} 件)"
 
 
 def main(argv: list[str]) -> int:

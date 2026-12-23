@@ -65,6 +65,7 @@ class ComponentTest(unittest.TestCase):
             ("Check that tests ran", collect_only, {}),
             ("Check that tests ran", setup_only, {}),
             ("Check that tests ran", setup_plan, {}),
+            ("Check that tests ran", setup_only | {"tests/test_skipped.py": SKIPPED}, {}),
             ("Check that tests ran", {}, {"pytest-args": "--version"}),
             # 1 つを見送っても、ほかの検査は止まらない。
             ("Mypy", {"sample.py": UNTYPED}, {"format-check": "false"}),
