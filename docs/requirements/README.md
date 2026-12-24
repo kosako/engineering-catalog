@@ -40,7 +40,7 @@ engineering-catalog が product の repo に求める、合否のある基準。
 | `people` | 自分以外の人の情報を持つか、外へ送る。だれでも読める物も同じ。ただし、だれでも読める物を画面に出すだけで保存しないなら当たらない | 名前、address、投稿、位置、利用者の ID の項目 |
 | `network` | product が受け取る所 (URL、bot、mail の受信箱) へ、自分以外の人か、信頼しない相手が network 越しに送れる。自分で選んだ物を取りに行くだけなら当たらない | server の入口、webhook、公開の URL、bot の message か mail を読む code |
 | `unattended` | 人が見ていない間に動く | 定期の起動、常駐、queue の worker |
-| `external` | 外の service を呼ぶか、取り消せない操作をする | HTTP の client、SDK、送信、削除、支払い |
+| `external` | 外の service を呼ぶか、外の相手に届く、取り消せない操作をする。product が data を置く所 (DB、file、借りた bucket など) の中だけで終わる削除は、これに数えない | HTTP の client、SDK、送信、支払い |
 | `ui` | 自分以外の人が画面で操作する | 画面の code |
 | `publish` | ほかの人が入れて使う物を配るか、code を公開する | package の設定、release の workflow、repo の公開範囲 |
 | `llm` | product の機能として LLM を呼ぶ | LLM の SDK か CLI の呼び出し、prompt の file |

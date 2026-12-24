@@ -11,7 +11,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | 変えるもの | 開く所 |
 | --- | --- |
 | login、権限、料金の plan による出し分け | [`design.auth-boundary`](guidelines/design.auth-boundary.md)。課金の部品の分け方は [DP-8](principles.md#dp-8) |
-| 外の service (決済も) を呼ぶ所、取り消せない操作、定期の仕事 | [`design.failure-handling`](guidelines/design.failure-handling.md)。外の service なら、相手を 1 つの module に閉じる [`design.boundaries`](guidelines/design.boundaries.md) と、merge の前に本物を呼ぶ [`testing.real-conditions`](guidelines/testing.real-conditions.md) も |
+| 外の service (決済も) を呼ぶ所、外の相手に届く取り消せない操作、定期の仕事 | [`design.failure-handling`](guidelines/design.failure-handling.md)。外の service なら、相手を 1 つの module に閉じる [`design.boundaries`](guidelines/design.boundaries.md) と、merge の前に本物を呼ぶ [`testing.real-conditions`](guidelines/testing.real-conditions.md) も |
 | module の分け方、依存の向き、設定 | [`design.boundaries`](guidelines/design.boundaries.md) |
 | data の置き場と形、消し方 | [`data.lifecycle`](guidelines/data.lifecycle.md)。置き場を選ぶなら、[技術の表](technologies/README.md#表)と、`design.boundaries` の[役割の表](guidelines/design.boundaries.md#役割の表) |
 | 替えにくい技術を足す | [技術の表](technologies/README.md)。無ければ [DP-1](principles.md#dp-1) と、`design.boundaries` の[役割の表](guidelines/design.boundaries.md#役割の表) |
@@ -73,7 +73,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | E1 `unattended` | 期限までに成功しなかったことを、その仕事が止まっても動く仕組みが知らせるか | 記録: 仕事をわざと止めるか、実際に止まって、知らせが届いた日 | [`ops.running`](guidelines/ops.running.md#気づく) |
 | E2 `unattended` | 二重に起動したときと、途中で止まった後に起こし直したときに、決めたとおりの結果になるか | test: 同じ仕事を 2 つ同時に起こすと、結果が 1 回分になる。process を途中で止めて起こし直すと、手元の結果は 1 回分になる。送ったか分からない操作は、送り直してよいと決めたものだけを送り直し、ほかは「分からない」が残って、送った回数が増えない | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
 | F1 `external` | 期限、回数、大きさ、費用に上限があるか | test: 応答しない相手と、大きすぎる応答を渡すと、決めた所で終わる。使った分だけ払う相手がいれば、その中の 1 つは、費用の上限で送らなくなる | [`design.failure-handling`](guidelines/design.failure-handling.md#期限と上限) |
-| F2 `external` | 取り消せない操作 (送信、支払い、削除) は、2 回届くのと届かないのと、どちらを許すかを決めたか | 記録: 操作ごとに、決めた 1 行。test: 2 回呼ぶと、決めたとおりになる | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
+| F2 `external` | 外の相手に届く、取り消せない操作 (送信、支払い、外の service にある物の削除) は、2 回届くのと届かないのと、どちらを許すかを決めたか。product が data を置く所 (DB、file、借りた bucket など) の中だけで終わる削除は数えない | 記録: 操作ごとに、決めた 1 行。test: 2 回呼ぶと、決めたとおりになる | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
 | G1 `ui` | 主な作業を、keyboard だけ、文字 200%、読み上げで終えられるか | 記録: 試した版と、作業ごとに、3 通りとも最後まで終えた結果 | [`product.experience`](guidelines/product.experience.md#誰でも使えること) |
 | G2 `ui` | 進行中、空、失敗、古い、が見分けられ、消した後に戻せるか | test: 4 つの状態で、出る文が違う。消した後に戻すと、元の状態になる | [`product.experience`](guidelines/product.experience.md#使う人の体験) |
 | H1 `publish` | 公開の前に、できた物を新しい環境に入れて動かしたか | 機械: 公開の workflow の run で、公開する前に、新しい環境に入れて動かす step が成功している | [`ops.running`](guidelines/ops.running.md#出す戻す) |
