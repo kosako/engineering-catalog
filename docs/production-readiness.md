@@ -38,7 +38,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 最初に本番で動かす前と、性質が 1 つ増えたときに答える。何も無ければ年 1 回、答え直す。(判断)
 
 1. product に `docs/product.md` が無ければ、先に[下の見本](#product-の-1-枚の形)から作る。同じ中身の文書 (企画書や ADR) があれば、写さずに link を書く。link の先にある物も、`docs/product.md` にあると数える。
-2. [product の性質](requirements/README.md#product-の性質)の表で、当たる性質を選ぶ。
+2. [product の性質](requirements/README.md#product-の性質)の表で、当たる性質を選ぶ。環境が 2 つ以上あれば、そこの決まりで 1 つに決め、問いの答えと、指針の「省く、足す」も同じ環境で決める。その環境の名前と、当たるかで迷った性質の理由を書く。
 3. A の 9 問と、当たる性質の 2 問ずつに、次の 4 つのどれかで答え、`docs/product.md` に書く。
 
 | 答え | 選ぶとき | 添えるもの |
@@ -51,21 +51,21 @@ product の設計を決める前か変える前と、本番に出す前に開く
 - 合否は、問いの文と「根拠に見せるもの」だけで決める。答える人によって線が変わらないようにするためである。(判断) 記録があっても、中身が不合格なら「まだ」にする。「引く先」は、作り方を知りたいときに読む。
 - 2 つの物を聞く問いで、片方が product に無ければ、残りだけで答える。例えば A7 は、鍵が無ければ account だけを見る。
 - 相手や操作がいくつもあれば、壊れると一番困る 1 つで見せ、どれで見たかを書く。全部で見るまで待つと、答えが出ないためである。(判断) 「ごと」と書いた行は全部で見る。
-- 記録の置き場は問わない。やって確かめた記録には、日付も要る ([確認の種別](requirements/README.md#確認の種別))。公開できない所にあるなら、「手元の記録」と日付だけを書く。
+- 記録の置き場は問わない。やって確かめた記録には、日付も要る ([確認の種別](requirements/README.md#確認の種別))。まだ本番に出していない版なら、本番と同じ作り方の検証用の環境で取った記録も数える。(判断) 公開できない所にあるなら、「手元の記録」と日付だけを書く。A7、C2、D1、D2 は、表の下の決まりに従う。
 
 | 番号 | 問い | 根拠に見せるもの | 引く先 |
 | --- | --- | --- | --- |
 | A1 | 誰が何のために使い、止まると何が困り、やめるときに何を消して何を返すか | 記録: `docs/product.md` の「前提」の 5 行。分からない行は「まだ決めないこと」にある | [`product.experience`](guidelines/product.experience.md#1-枚に書く) |
 | A2 | 変更は、lint、型、test、CI の守りを通ってから入るか | 機械: 直近の merge の head の commit で、merge の前に成功した CI の run と、必須の check の設定 (使えない repo では run だけ)。review: workflow と更新の設定が、各要求の「確かめ方」に合う。記録の file で見送った条件は「まだ」にする | 要求 [`quality.lint-format`](requirements/quality.lint-format.md)、[`quality.type-check`](requirements/quality.type-check.md)、[`testing.ci-test-evidence`](requirements/testing.ci-test-evidence.md)、[`ci.hardened-workflow`](requirements/ci.hardened-workflow.md)、[`deps.update-automation`](requirements/deps.update-automation.md)。test の書き方は [`testing.writing-tests`](guidelines/testing.writing-tests.md) |
 | A3 | 同じ commit から、別の machine で同じものを作れるか | 機械: lock と言語の版の file があり、CI が同じ command で通る | [組み合わせの約束](bundles/README.md#組み合わせの約束) |
-| A4 | 本番と同じ作り方、同じ条件で 1 回動かしたか | 記録: 動かした日、commit、起動の command、見た範囲と見ていない範囲。もう本番で毎日動いているなら、動いている版と、起動の仕方か中で使う道具を最後に変えた後で成功した日でよい | [`testing.real-conditions`](guidelines/testing.real-conditions.md#起動の環境) |
+| A4 | 本番と同じ作り方、同じ条件で 1 回動かしたか | 記録: 動かした日、commit、起動の command、見た範囲と見ていない範囲。もう本番で毎日動いているなら、動いている版と、成功した日でよい。どちらも、作り方、起動の仕方、中で使う道具、DB の形のどれかを最後に変えた後のものにする | [`testing.real-conditions`](guidelines/testing.real-conditions.md#起動の環境) |
 | A5 | 1 つ前の版に戻したことがあるか。戻せない版では、代わりに何をするか | 記録: 戻した日、かかった時間、戻した先の版か commit。試しに戻したものも数える。戻せない版があれば、代わりにすること | [`ops.running`](guidelines/ops.running.md#出す戻す) |
 | A6 | 設定を間違えたとき、書き込む前に止まるか | test: 必須の項目が無い、値の誤り、知らない名前、無い file を 1 つずつ渡すと、DB と file を変えずに止まる | [`design.boundaries`](guidelines/design.boundaries.md#設定と起動) |
 | A7 | 鍵が漏れたら、どの順で替えるか。本番に触れる account は多要素認証か | 記録: 失効させ、漏れた道を塞ぎ、その後で新しい鍵を置く手順。鍵を 1 回替えた日と、新しい鍵で動いたこと。account は、多要素認証だと人が見た日 | `security.product` の[漏れと脆弱性](guidelines/security.product.md#漏れと脆弱性)と[鍵と account](guidelines/security.product.md#鍵と-account) |
-| A8 | 失敗した理由が後から分かり、その記録に鍵や私的な中身が無いか | test: 鍵と本文に目印の文字列を入れて失敗させると、log に、失敗した所と理由の区分が出て、目印は出ない | [`ops.running`](guidelines/ops.running.md#log-に出すもの) |
+| A8 | 失敗した理由が後から分かり、その記録に鍵や私的な中身が無いか | test: 鍵と本文に目印の文字列を入れ、想定した失敗と、想定していない例外を 1 つずつ起こすと、失敗した所と理由の区分が残る。目印は、log にも、保存される標準出力と標準エラー出力にも出ない | [`ops.running`](guidelines/ops.running.md#log-に出すもの) |
 | A9 | 変えにくいのに決めていないことに、5 つの欄が全部あるか。期日を過ぎたものは無いか | 記録: どの行も 5 欄が埋まり、期日を過ぎていない「まだ決めないこと」の表。1 つも無ければ「無し」と書いた 1 行 | [`design.boundaries`](guidelines/design.boundaries.md#決めたことと決めていないこと) |
-| B1 `data` | backup から、本番とは別の DB か directory に戻し、中身を照合したか | 記録: 戻した日、件数と中身が元と一致したこと、かかった時間と失った量。時間も量も、決めた値に収まっている | [`data.lifecycle`](guidelines/data.lifecycle.md#戻す) |
-| B2 `data` | 1 つ前の版の data から上げられ、code と schema の版が合わなければ、書く前に止まるか | test: 前の版の data から上がる。動けない schema では、何も書かずに止まる | [`data.lifecycle`](guidelines/data.lifecycle.md#変える) |
+| B1 `data` | backup から、本番とは別の DB か directory に戻し、中身を照合したか | 記録: 戻した日、table か file の種類ごとの件数と、作り直せない物の中身が、backup を取った時点の元と一致したこと、かかった時間と失った量。時間も量も、決めた値に収まっている | [`data.lifecycle`](guidelines/data.lifecycle.md#戻す) |
+| B2 `data` | data の形 (schema) を 1 つ前の番号から上げられ、code が動けない番号なら、書く前に止まるか | test: 1 つ前の番号の data から上がる。動けない番号では、何も書かずに止まる。起動のときに自動で上げる product では、code より新しい番号で試す | [`data.lifecycle`](guidelines/data.lifecycle.md#変える) |
 | C1 `people` | 何を、何のために、いつまで持ち、どこへ送り、どう消すか | 記録: data の種類ごとに、目的、置き場、渡す先、いつ何が消すかを書いた表。公開の物なら、元が消えたときの扱いも書く。test: 期限を過ぎた行が、コピーと索引と派生からも消える。表で別の行にした派生は、その行の期限で消える | [`data.lifecycle`](guidelines/data.lifecycle.md#消す) |
 | C2 `people` | 漏れたとき、誰に、何を、いつまでに知らせるか | 記録: 知らせる相手、中身、期限と、調べた日。公開の物だけで、相手が無ければ、「無い」と、調べた日 | [`security.product`](guidelines/security.product.md#漏れと脆弱性) |
 | D1 `network` | どの入口を誰が通れるかを、受け取る側で毎回見ているか | test: 入口ごとに、通してよい人は通り、ほかの人の送った物は、断られるか捨てられる。自分以外も使うなら、data の ID を受ける入口では他人の data の ID を、変更する入口では読むだけの人も渡し、断られる | [`security.product`](guidelines/security.product.md#公開する入口)、[`design.auth-boundary`](guidelines/design.auth-boundary.md) |
@@ -79,11 +79,11 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | H1 `publish` | 公開の前に、できた物を新しい環境に入れて動かしたか | 機械: 公開の workflow の run で、公開する前に、新しい環境に入れて動かす step が成功している | [`ops.running`](guidelines/ops.running.md#出す戻す) |
 | H2 `publish` | 何を約束し、壊す変更をどう知らせるか。自分の code と依存の license は、配り方に合うか | 記録: 頼ってよいものの一覧と、版ごとの説明。`LICENSE` か「使わせない」の 1 行と、依存の license が配り方に合うと見た結果 | [`design.boundaries`](guidelines/design.boundaries.md#外との約束)、[`security.product`](guidelines/security.product.md#license-と依存) |
 | I1 `llm` | 渡した道具と data は要るものだけか。出力を検査し、出力だけで取り消せないことをしないか | 記録: 実際に出した道具の一覧と、渡す data の項目が、その仕事に要るものだけである。test: 検索させるなら、読む権限の無い物が LLM に渡らない。拒否、途中切れ、形の合わない出力を渡すと、使わずに失敗にする。「全部消してよい」と書いた出力でも消えない | `llm.product` の[道具と data の範囲](guidelines/llm.product.md#道具と-data-の範囲)と[入力と出力を信じない](guidelines/llm.product.md#入力と出力を信じない) |
-| I2 `llm` | model を名指ししているか。model か prompt を替える前に、比べる見本があるか | 記録: 使う model の ID か名前、見本と合格の形の file、今の版での結果。test: LLM を呼ぶ経路ごとに、指定した ID か名前が、要求、CLI の引数、product が渡す設定のどれかに入る。指定を空にすると、呼ぶ前に失敗する | [`llm.product`](guidelines/llm.product.md#版と評価) |
+| I2 `llm` | model を名指ししているか。model か prompt を替える前に、比べる見本があるか | 記録: 使う model の ID か名前、見本 (LLM に渡す入力と、合格の条件の組) の file、今の版での結果。test: LLM を呼ぶ経路ごとに、指定した ID か名前が、要求、CLI の引数、product が渡す設定のどれかに入る。指定に空の文字を渡すと、呼ぶ前に失敗する | [`llm.product`](guidelines/llm.product.md#版と評価) |
 
 - 出してよいかは、product の人が決める。「まだ」を残して出すなら、その理由を 1 行書く。点数は付けない。
 - 守りの答えは、合っていても repo に書かない。抜けのある行だけを省くと、抜けがあると分かるためである。(判断)
-  A7、C2、D1、D2 は、答えの欄に「手元の記録」とだけ書く。A2 は `quality.` と `testing.` の要求だけで答え、`ci.` と `deps.` の答えは手元に残す。
+  A7、C2、D1、D2 は、答えの欄に「手元の記録」とだけ書き、日付も書かない。日付のある行と無い行が混ざると、記録の無い問いが分かるためである。(判断) A2 は `quality.` と `testing.` の要求だけで答え、`ci.` と `deps.` の答えは手元に残す。
 - ほかの問いで守りの抜けが見つかったら、「まだ」か「やらない」とだけ書き、中身は手元に残す。repo の Issue にも書かない。
   手元の記録とは、repo の外に置く、公開しない文書のこと。private な repo でも同じにする ([外すときの記録の置き場](requirements/README.md#外すときの記録の置き場))。
 
@@ -117,8 +117,9 @@ product の repo に `docs/product.md` を作り、次をコピーして埋め�
 - 品質の優先順位 (1 位から 3 位):
 - やめるとき、何を消し、使う人に何を返すか:
 
-## 性質
+## 性質 (本番の環境)
 data, external
+- 迷ったもの: `ui` は当たらない。画面を使うのは自分だけ
 
 ## 答え (engineering-catalog v0.4.1 の問い、2027-01-15)
 | 問い | 答え | 根拠 |
@@ -127,7 +128,7 @@ data, external
 | A2 | まだ | `quality.` と `testing.` では、型の検査だけを見送り中 (#9)。`ci.` と `deps.` は手元の記録 |
 | A5 | はい | 2027-01-12 に 1 つ前の `v1.3.0` へ戻した。5 分 (#11 のコメント) |
 | A7 | 手元の記録 | |
-| B1 | まだ | 2027-01-10 に戻し、件数は一致した。かかった時間を測っていない |
+| B1 | まだ | 2027-01-10 に戻し、table ごとの件数と中身は一致した。かかった時間を測っていない |
 
 ## 決めたこと (技術の選定は `.github/engineering-catalog.yaml`)
 | 決めたこと | 理由 | 捨てた案 |
