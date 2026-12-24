@@ -21,7 +21,7 @@ Python の product で、[要求](../requirements/README.md) を満たす CI と
 ```sh
 name=demo-app && module=$(printf %s "$name" | tr - _) &&
 uv init --package --python 3.12 "$name" && cd "$name" &&
-uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.0 --defaults --data template=python-uv gh:kosako/engineering-catalog . &&
+uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.1 --defaults --data template=python-uv gh:kosako/engineering-catalog . &&
 uv add --dev ruff mypy pytest &&
 cat >> pyproject.toml <<TOML &&
 
@@ -59,7 +59,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyt
 
 ```sh
 test ! -e .copier-answers.yml && git switch -c adopt-engineering-catalog &&
-uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.0 --defaults --overwrite --data template=python-uv gh:kosako/engineering-catalog . &&
+uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.1 --defaults --overwrite --data template=python-uv gh:kosako/engineering-catalog . &&
 uv add --dev ruff mypy pytest &&
 git status --short && git diff -- .github
 ```
@@ -75,7 +75,7 @@ git status --short && git diff -- .github
 
 ```sh
 test ! -e .github/workflows/engineering-catalog.yml && d=$(mktemp -d) &&
-uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.0 --defaults --data template=python-uv gh:kosako/engineering-catalog "$d" &&
+uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.1 --defaults --data template=python-uv gh:kosako/engineering-catalog "$d" &&
 sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .github/workflows/engineering-catalog.yml
 ```
 
@@ -212,7 +212,7 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
    `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。[記録の file を分けた repo](README.md#別の-template-を使っている-repo) では、`--answers-file` も付ける。
 
    ```sh
-   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.0 &&
+   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.1 &&
    git status --short
    ```
 

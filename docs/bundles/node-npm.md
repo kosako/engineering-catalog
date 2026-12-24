@@ -19,7 +19,7 @@ Node 26 と [uv](https://docs.astral.sh/uv/getting-started/installation/) が入
 
 ```sh
 name=demo-app && mkdir "$name" && cd "$name" && git init -b main &&
-uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.0 --defaults --data template=node-npm gh:kosako/engineering-catalog . &&
+uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.1 --defaults --data template=node-npm gh:kosako/engineering-catalog . &&
 mkdir src test && echo 'node_modules/' > .gitignore && echo '*.md' > .prettierignore &&
 printf 'min-release-age=7\nignore-scripts=true\nsave-exact=true\n' > .npmrc &&
 cat > package.json <<JSON &&
@@ -103,7 +103,7 @@ npm run lint && npm run format:check && npm run typecheck && npm test
 
 ```sh
 test ! -e .copier-answers.yml && git switch -c adopt-engineering-catalog &&
-uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.0 --defaults --overwrite --data template=node-npm gh:kosako/engineering-catalog . &&
+uvx --from copier==9.19.1 copier copy --vcs-ref v0.4.1 --defaults --overwrite --data template=node-npm gh:kosako/engineering-catalog . &&
 git status --short && git diff -- .github
 ```
 
@@ -116,7 +116,7 @@ git status --short && git diff -- .github
 
 ```sh
 test ! -e .github/workflows/engineering-catalog.yml && d=$(mktemp -d) &&
-uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.0 --defaults --data template=node-npm gh:kosako/engineering-catalog "$d" &&
+uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.1 --defaults --data template=node-npm gh:kosako/engineering-catalog "$d" &&
 sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .github/workflows/engineering-catalog.yml
 ```
 
@@ -260,7 +260,7 @@ file の全体を黙らせる `// @ts-nocheck` が記録なしに増えていな
    `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。[記録の file を分けた repo](README.md#別の-template-を使っている-repo) では、`--answers-file` も付ける。
 
    ```sh
-   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.0 &&
+   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.1 &&
    git status --short
    ```
 

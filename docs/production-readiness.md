@@ -120,7 +120,7 @@ product の repo に `docs/product.md` を作り、次をコピーして埋め�
 ## 性質
 data, external
 
-## 答え (engineering-catalog v0.4.0 の問い、2027-01-15)
+## 答え (engineering-catalog v0.4.1 の問い、2027-01-15)
 | 問い | 答え | 根拠 |
 | --- | --- | --- |
 | A1 | はい | 上の「前提」 |
