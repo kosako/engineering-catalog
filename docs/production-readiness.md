@@ -79,7 +79,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | H1 `publish` | 公開の前に、できた物を新しい環境に入れて動かしたか | 機械: 公開の workflow の run で、公開する前に、新しい環境に入れて動かす step が成功している | [`ops.running`](guidelines/ops.running.md#出す戻す) |
 | H2 `publish` | 何を約束し、壊す変更をどう知らせるか。自分の code と依存の license は、配り方に合うか | 記録: 頼ってよいものの一覧と、版ごとの説明。`LICENSE` か「使わせない」の 1 行と、依存の license が配り方に合うと見た結果 | [`design.boundaries`](guidelines/design.boundaries.md#外との約束)、[`security.product`](guidelines/security.product.md#license-と依存) |
 | I1 `llm` | 渡した道具と data は要るものだけか。出力を検査し、出力だけで取り消せないことをしないか | 記録: 実際に出した道具の一覧と、渡す data の項目が、その仕事に要るものだけである。test: 検索させるなら、読む権限の無い物が LLM に渡らない。拒否、途中切れ、形の合わない出力を渡すと、使わずに失敗にする。「全部消してよい」と書いた出力でも消えない | `llm.product` の[道具と data の範囲](guidelines/llm.product.md#道具と-data-の範囲)と[入力と出力を信じない](guidelines/llm.product.md#入力と出力を信じない) |
-| I2 `llm` | model か prompt を替える前に、比べる見本があるか | 記録: 見本と合格の形の file、今の版での結果 | [`llm.product`](guidelines/llm.product.md#版と評価) |
+| I2 `llm` | model を名指ししているか。model か prompt を替える前に、比べる見本があるか | 記録: 使う model の ID か名前、見本と合格の形の file、今の版での結果。test: LLM を呼ぶ経路ごとに、指定した ID か名前が、要求、CLI の引数、product が渡す設定のどれかに入る。指定を空にすると、呼ぶ前に失敗する | [`llm.product`](guidelines/llm.product.md#版と評価) |
 
 - 出してよいかは、product の人が決める。「まだ」を残して出すなら、その理由を 1 行書く。点数は付けない。
 - 守りの答えは、合っていても repo に書かない。抜けのある行だけを省くと、抜けがあると分かるためである。(判断)
