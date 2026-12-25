@@ -25,8 +25,8 @@
 8. 戻した後、使い始める前に、消した data の削除と、失効させた資格を当て直す。外への送信は、ずれを合わせてから再開する。(見た 2)
    - test: 2 世代の backup の古い方を消した後、新しい方から戻しても、当て直す記録が残っている。
    - 記録: 復元を試したときに、当て直した件数と、止めておいた送信の名前がある。
-9. data の種類ごとに、目的、置き場、渡す先、いつ何が消すかを 1 つの表に書く。期限の無いものは「期限なし」と書く。[公開の物](../requirements/README.md#product-の性質)なら、元が消えたときの扱いも書く。
-   - test: 期限を過ぎた行が、コピーと索引と派生からも消える。表で別の行にした派生は、その行の期限で消える。表に無い table があれば落ちる。
+9. data の種類ごとに、目的、置き場、渡す先、いつ何が消すかを 1 つの表に書く。期限の無いものは「期限なし」と書く。ただし、自分以外の人の情報が入る操作の記録 (監査の記録) には、必ず期限を付ける。[公開の物](../requirements/README.md#product-の性質)なら、元が消えたときの扱いも書く。
+   - test: 期限を過ぎた行が、コピーと索引と派生からも消える。表で別の行にした派生は、その行の期限で消える。操作の記録は、期限の来ていない行を消そうとすると断られる。表に無い table があれば落ちる。
 10. 取り込みは、2 回入れても増えない形にし、元の入力を期限付きで残す。
     - test: 同じ入力を 2 回入れても、途中で止めてからやり直しても、件数と中身が期待した値になる。
       対象の日付が違えば、中身が同じでも 2 件残る。同じ配信が翌日にまた来ても、1 件のままになる。
@@ -138,14 +138,14 @@ DB は table の名前まで書く。表を repo の外に置くなら、表か�
 | だれでも読める投稿と、投稿者の ID | 前に読んだ投稿を探す | DB の `posts`、検索の索引 | 無し | 取ってから 90 日、毎日の仕事が消す。元が消えていたら、分かった日に消す |
 | 注文 | 発送と会計 | DB の `orders` と `order_items` | 配送の会社 | 法令の期間を調べて書く |
 
-- 消すのは、人でなく決まった仕事にする。動いていることは、ほかの定期の仕事と同じように見張る。
+- 消すのは、人でなく決まった仕事にする。動いていることは、ほかの定期の仕事と同じように見張る。操作の記録も、この仕事が消す。消せるのは期限を過ぎた行だけにし、ほかの削除と書き換えは、app の権限でも断る。(判断) 利用者が消せない監査ログを、400 日だけ残す例がある。
 - 誤って消したときのために、決めた日数だけ見えなくして残し、過ぎたら本当に消す。15 日から 60 日の例がある。
   すぐ消さない勧めと、要らなくなったら消す決まりは食い違って見える。日数に上限を置き、表に書くことで両方を満たす方を選んだ。(判断)
 - 消す範囲は、本体、索引、cache、集計、書き出した file、log、渡した先まで数える。消す対象から table が漏れていた例がある。(見た 1)
   要約や集計を元と違う期限で持つなら、表で別の行にし、元が消えたときに消すかも書く。1 人分を消すときは、その行も探し、その人の分を除くか、全体を消す。(判断)
 - backup の中を 1 件ずつ直さない。壊しやすいためである。残る日数を書き、戻したら消し直す。残せない data は、初めから入れない。(判断)
 
-`people` なら、人を指す自分の ID を 1 つに決め、その ID で全部の置き場から集め、消せるようにする。頼まれてから何日で消えるかを、本人に伝える。
+`people` なら、人を指す自分の ID を 1 つに決め、その ID で全部の置き場から集め、消せるようにする。頼まれてから何日で消えるかを、本人に伝える。操作の記録を期限まで残すなら、その理由と、消える時期も伝える。(判断)
 公開の物だけなら、元の service が付けた ID で集めてよい。元が消えたときに、手元も消すか、期限まで残すかを、表に書く。元の service の規約に決まりがあれば、それに従う。(判断)
 頼まれる数が少ない間は、画面でなく手順でよい。(判断) 次は、出す地域ごとに公式の資料で確かめる。集めてよい根拠、消してと言われたときの期限と範囲、残す義務のある記録、国の外へ渡してよいか。
 
@@ -171,7 +171,7 @@ DB は table の名前まで書く。表を repo の外に置くなら、表か�
 - [DORA: Database change management](https://dora.dev/capabilities/database-change-management/)、[Parallel Change](https://martinfowler.com/bliki/ParallelChange.html): 番号付きの migration と、足す、移す、消すに分けること
 - [SRE: Data Integrity](https://sre.google/sre-book/data-integrity/): 戻すことから取り方を決めること、複製、期間、消した後の猶予、実際に戻すこと
 - [AWS: Define recovery objectives](https://docs.aws.amazon.com/wellarchitected/latest/framework/rel13-bp01.html)、[Identify data](https://docs.aws.amazon.com/wellarchitected/latest/framework/rel09-bp01.html)、[Secure backups](https://docs.aws.amazon.com/wellarchitected/latest/framework/rel09-bp02.html): 値を決めること、作り直せる data、権限の分け方
-- [Google Cloud: Testing for recovery from data loss](https://docs.cloud.google.com/architecture/framework/reliability/perform-testing-for-recovery-from-data-loss): 毎回の検査と、app の全体で試すこと
+- [Google Cloud: Testing for recovery from data loss](https://docs.cloud.google.com/architecture/framework/reliability/perform-testing-for-recovery-from-data-loss): 毎回の検査と、app の全体で試すこと。[Log buckets](https://docs.cloud.google.com/logging/docs/store-log-entries): 利用者が消せない監査ログと、その期限
 - [NCSC: Ransomware-resistant backups](https://www.ncsc.gov.uk/collection/ransomware-resistant-backups/principles-for-ransomware-resistant-cloud-backups)、[CISA: #StopRansomware Guide](https://www.cisa.gov/stopransomware/ransomware-guide): 消せない置き場、期間、鍵。書き換えできない保存の注意
 - [PostgreSQL: SQL Dump](https://www.postgresql.org/docs/current/backup-dump.html)、[Continuous Archiving](https://www.postgresql.org/docs/current/continuous-archiving.html)、SQLite の [How To Corrupt](https://www.sqlite.org/howtocorrupt.html)、[Foreign Key Support](https://www.sqlite.org/foreignkeys.html): error が出た後の既定、設定 file が漏れること、書き込み中のコピー、参照先の検査
 - [GitLab: 2017-01-31 の事故](https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/): 届かなかった失敗の知らせ、webhook を止めたこと、番号を進めたこと
