@@ -553,7 +553,11 @@ class CheckTest(unittest.TestCase):
         requirements = "docs/requirements/README.md"
         found = self.swap(requirements, "## 書き方", "## 形")
         self.assertEqual(found, [(requirements, 1, "値")] * 2)
-        for old, new in (("| 値 | 意味 |", "| 名 | 意味 |"), ("## 推奨度", "## 勧め方")):
+        for old, new in (
+            ("| 値 | 意味 |", "| 名 | 意味 |"),
+            ("| 値 | 意味 |", "| 値 | 説明 |"),
+            ("## 推奨度", "## 勧め方"),
+        ):
             with self.subTest(new=new):
                 found = self.swap(TECHNOLOGIES, old, new)
                 self.assertEqual(found, [(TECHNOLOGIES, n, "値") for n in (5, 6)])
@@ -576,6 +580,7 @@ class CheckTest(unittest.TestCase):
             ("性質の 1 問", "性質の 2 問", 10),
             ("次の 1 問", "次の 2 問", 10),
             ("A1 は設定", "A1 と B1 は設定", 10),
+            ("A1 は設定", "A1 と J1 は設定", 10),
             ("A の 1 問と、", "", 1),
             ("次の 1 問では", "次の 1問では", 1),
             ("並べて書く。", "並べて書く。次の 1 問では、A1 を見る。", 1),

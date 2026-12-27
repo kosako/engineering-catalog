@@ -491,7 +491,9 @@ def check_values(docs: Docs) -> Found:
                     n,
                     f"今の状態「{value}」が、{REQUIREMENTS} の「書き方」に無い。ある値に直す",
                 )
-    grades = {row.get("値") for _, row in rows(docs.section(TECHNOLOGIES, "推奨度"))} - {"", None}
+    # 意味の無い値は、ある値に数えない。
+    defined = rows(docs.section(TECHNOLOGIES, "推奨度"))
+    grades = {row["値"] for _, row in defined if row.get("値") and row.get("意味")}
     table = list(rows(docs.section(TECHNOLOGIES, "表")))
     if not table:
         yield TECHNOLOGIES, 1, "節「表」に、技術の行が無い。見出しを「表」に戻す"
@@ -524,7 +526,8 @@ def check_counts(docs: Docs) -> Found:
                 what = f"性質 {name} の問い" if name else "A の問い"
                 yield ENTRY, n, f"{what}が表に {found[name]} 個ある。文の数か表を直す"
     for n, m in listed:
-        if (count := len(docs.question_numbers(m.string))) != int(m[1]):
+        # この行の番号は、どれも問いを指す。表に無い文字で始まる番号も数える。
+        if (count := len(set(QUESTION.findall(m.string)))) != int(m[1]):
             yield ENTRY, n, f"「{m[0]}」の行に、問いの番号が {count} 個ある。文の数か番号を直す"
 
 
