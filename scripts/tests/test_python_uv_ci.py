@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
-from component import ROOT, WORKERS, render, run_component
+from component import ACTION_REF, ROOT, WORKERS, render, run_component
 
 ACTION = ROOT / "actions/python-uv-ci"
 
@@ -85,6 +85,8 @@ class ComponentTest(unittest.TestCase):
                     self.assertEqual(stopped, step, output)
                     if step == "Mypy":
                         self.assertIn("[no-untyped-def]", output)
+                    if step == "Check mypy settings":  # 案内は、部品を呼んだ版の文書を指す
+                        self.assertIn(f"/blob/{ACTION_REF}/docs/bundles/python-uv.md", output)
 
     def test_expressions_stay_out_of_the_scripts(self) -> None:
         action = yaml.safe_load((ACTION / "action.yml").read_text(encoding="utf-8"))
