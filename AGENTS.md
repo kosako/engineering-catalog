@@ -76,8 +76,8 @@ product の設計を確かめに来たなら、[docs/production-readiness.md](do
 - README の「版の約束」にある名前と番号は付け替えない。要求の条件と `DP-n` は最後に足し、外すときも番号を残す。
 - 外部の action は full SHA で pin し、版を comment に書く (例: `actions/checkout@<40 桁の SHA> # v7.0.1`)。zizmor が、tag の pin と、
   版の comment の食い違いを落とす。comment が無いことは見ないので、review で見る。
-- この repo が使う道具の版は、root の `uv.lock` が持つ。版を出す前に、Dependabot が上げない 3 つを手で直す。uv の版 (部品と `self-check.yml`)、template の `actions/checkout` の pin と版の
-  comment (`self-check.yml` と揃える)、組み合わせの文書の command が指す版。
+- この repo が使う道具の版は、root の `uv.lock` が持つ。版を出す前に、Dependabot が上げない 2 つを手で直す。uv の版 (部品と `self-check.yml`) と、組み合わせの文書の command が指す版。
+- `actions/checkout` を上げる Dependabot の PR は、template の同じ pin とずれるので、CI が落ちるのが正しい。merge せず、同じ SHA と版の comment を `self-check.yml` と template の全部に書く PR を別に出す。それが入ったら、Dependabot の PR は閉じる。
 - `.github/repo-baseline.json` の `required_checks` は、default branch が必須にする check の名前の一覧。CI の job の
   名前を変える・消すときは、同じ変更で一覧も直す。
 
