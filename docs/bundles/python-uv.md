@@ -79,9 +79,9 @@ uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.1 --defaults --data
 sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .github/workflows/engineering-catalog.yml
 ```
 
-この文書の「`ci.yml`」は、以降この file に読み替える。同じ名前の file が既にあれば、何も書かずに止まる。その時は、使っていない名前に替える。
+置いた後の読み替えと、何も書かずに止まったときにすることは、[今ある CI の隣に置くとき](README.md#今ある-ci-の隣に置くとき) にある。
 
-自分の workflow がある repo では、最後に [2 つの重なり](README.md#今ある-ci-の隣に置くとき)を見る。
+自分の workflow がある repo では、手順 1 で `ci.yml` が置かれたときも、最後に同じ節の 2 つの重なりを見る。
 
 ### 3. 設定を書く
 
@@ -205,21 +205,12 @@ PR の check `test` が緑になったら、GitHub の設定で `main` の必須
 
 ## 更新する
 
-部品の pin は Dependabot が PR で上げる。`ci.yml` は product の file なので、template の更新では変わらない。
+[組み合わせの README の「更新する」](README.md#更新する) のとおりにする。template の更新で上がるのは `ruff-base.toml` と `dependabot.yml` である。
+加えて、次の 3 つを行う。
 
-1. Dependabot が出した、部品の pin を上げる PR を merge する。先に release の説明の頭を読み、新しく落ちる場合があれば直す。
-2. 別の branch で、ほかの file (`ruff-base.toml`、`dependabot.yml`) を同じ版に上げる。作業中の変更が無い状態で走らせる。
-   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。[記録の file を分けた repo](README.md#別の-template-を使っている-repo) では、`--answers-file` も付ける。
-
-   ```sh
-   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.1 &&
-   git status --short
-   ```
-
-3. `UU` の file があれば競合している。Copier は競合しても exit 0 で終わるので、必ず見る。直して PR にする。
-4. product の `AGENTS.md` に設計を確かめる 2 行が無ければ、[例](README.md#product-の-agentsmd) から写す。
-5. 自分で足した job に、部品と揃えた uv の版を書いているなら、一緒に上げる。Dependabot は、この版を上げない。部品が使う版は、上げた先の tag の [action.yml](../../actions/python-uv-ci/action.yml) にある。
-6. v0.3.1 かそれより前の版から上げたときは、`ci.yml` を template が書くという古い説明を消す。今は product が直接変える。
+1. product の `AGENTS.md` に設計を確かめる 2 行が無ければ、[例](README.md#product-の-agentsmd) から写す。
+2. 自分で足した job に、部品と揃えた uv の版を書いているなら、一緒に上げる。Dependabot は、この版を上げない。部品が使う版は、上げた先の tag の [action.yml](../../actions/python-uv-ci/action.yml) にある。
+3. v0.3.1 かそれより前の版から上げたときは、`ci.yml` を template が書くという古い説明を消す。今は product が直接変える。
    - `ci.yml` の comment。file の頭の説明、部品の step の上の説明、`# ----` で始まる行である。
    - README や設計の文書にある、同じ説明。
 
