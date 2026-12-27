@@ -36,5 +36,5 @@ GitHub Actions で CI を動かす repo。条件は GitHub Actions の言葉で�
 
 ## 外すとき
 
-守りの基準なので、public な repo の file には外したことを書かず、手元の記録に置く
+守りの基準なので、repo の file には外したことを書かず、手元の記録に置く
 ([要求の README](README.md#外すときの記録の置き場))。
