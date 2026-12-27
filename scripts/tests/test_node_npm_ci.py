@@ -6,7 +6,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -14,10 +17,15 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from component import ROOT, WORKERS, render, run_component
+from component import ROOT, SHELL, WORKERS, render, run_component
+
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import check_docs  # noqa: E402
 
 ACTION = ROOT / "actions/node-npm-ci"
 FIXTURE = ROOT / "tests/fixtures/node-npm"
+DOCUMENT = ROOT / "docs/bundles/node-npm.md"
 
 TEST = "test/sample.test.ts"
 UNUSED = {"src/unused.ts": "const unused = 1;\n\nexport {};\n"}
@@ -49,6 +57,61 @@ def scripts(**changes: str | None) -> dict[str, str]:
     before = json.loads((FIXTURE / "package.json").read_text(encoding="utf-8"))["scripts"]
     after = before | {name.replace("_", ":"): text for name, text in changes.items()}
     return package(scripts={name: text for name, text in after.items() if text is not None})
+
+
+def block(heading: str) -> str:
+    """文書の、見出しの下の最初の block。次の見出しまでに無いか、sh でなければ落ちる。"""
+    tokens = check_docs.PARSER.parse(DOCUMENT.read_text(encoding="utf-8"))
+    titles = [token.content if token.type == "inline" else "" for token in tokens]
+    rest = tokens[titles.index(heading) + 1 :]
+    first = next(token for token in rest if token.type in ("fence", "code_block", "heading_open"))
+    assert first.type == "fence" and first.info.strip() == "sh", heading
+    return first.content
+
+
+class DocumentTest(unittest.TestCase):
+    """文書の command が書く設定は、CI が通している見本と同じ。"""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name)
+        self.project = self.home / "project"
+        self.project.mkdir()
+        self.expected = json.loads((FIXTURE / "package.json").read_text(encoding="utf-8"))
+
+    def run_script(self, script: str) -> Any:
+        """空の project で走らせ、書かれた package.json を返す。user の npm の設定と環境変数は渡さない。"""
+        given = {"PATH": os.environ["PATH"], "HOME": str(self.home)}
+        given["npm_config_globalconfig"] = os.devnull
+        subprocess.run([*SHELL, script], cwd=self.project, env=given, check=True)
+        return json.loads((self.project / "package.json").read_text(encoding="utf-8"))
+
+    def test_start(self) -> None:
+        # template と依存は network から入れるので、頭の代入と、その 2 つの行の間だけを走らせる。
+        before, _, rest = block("始める").partition(" gh:kosako/engineering-catalog . &&\n")
+        script, install, _ = rest.partition("\nnpm install ")
+        self.assertTrue(install)
+        assignment = before.partition(" && ")[0]
+        self.assertRegex(assignment, r"^\w+=demo-app$")
+        # true は、前の行の終わりの「&&」を受ける。
+        written = self.run_script(f"{assignment}\n{script}\ntrue")
+        del self.expected["devDependencies"]
+        self.assertEqual(written, self.expected | {"name": "demo-app"})
+        names = {str(p.relative_to(self.project)) for p in self.project.rglob("*") if p.is_file()}
+        # lock は、依存を入れる行が作る。
+        listed = subprocess.check_output(["git", "ls-files"], cwd=FIXTURE, text=True).split()
+        self.assertEqual(names, set(listed) - {"package-lock.json"})
+        for name in names - {"package.json"}:
+            with self.subTest(name=name):
+                self.assertEqual((self.project / name).read_bytes(), (FIXTURE / name).read_bytes())
+
+    def test_adopt(self) -> None:
+        (self.project / "package.json").write_text("{}\n", encoding="utf-8")
+        written = self.run_script(block("3. script と Node の版を書く"))
+        self.assertEqual(set(written["scripts"]), {"lint", "format:check", "typecheck", "test:ci"})
+        self.assertLessEqual(written["scripts"].items(), self.expected["scripts"].items())
+        self.assertEqual(written["devEngines"], self.expected["devEngines"])
 
 
 class ComponentTest(unittest.TestCase):

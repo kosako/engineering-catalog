@@ -328,6 +328,8 @@ class TemplateTest(unittest.TestCase):
         ci = load(path)
         # PyYAML は、key の on を真偽値の true と読む。
         self.assertIn("\non:\n", path.read_text(encoding="utf-8"))
+        # 組み合わせの文書の「自分の CI の隣に置く」の sed が、この行を書いてあるまま探して置き換える。
+        self.assertIn("\nname: CI\n", path.read_text(encoding="utf-8"))
         self.assertEqual(ci[True], {"pull_request": None, "push": {"branches": ["main"]}})
         self.assertEqual(ci["permissions"], {"contents": "read"})
         self.assertEqual(
