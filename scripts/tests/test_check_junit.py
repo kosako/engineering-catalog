@@ -6,17 +6,28 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 import tempfile
 import unittest
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/fixtures/junit"
 
 
+@cache
+def oldest_python() -> str:
+    """script の説明に書いた、下限の版の Python の場所。無ければ uv が入れる。
+
+    部品は script を runner の python3 で動かすので、この repo の Python で通っても、product で動くとは限らない。
+    """
+    ask = ["python", "-c", "import sys; print(sys.executable)"]
+    command = ["uv", "run", "--no-project", "--python", "3.9", "--", *ask]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+
 def run(path: Path) -> tuple[int, str]:
-    command = [sys.executable, "-I", "-B", str(ROOT / "actions/check_junit.py"), str(path)]
+    command = [oldest_python(), "-I", "-B", str(ROOT / "actions/check_junit.py"), str(path)]
     done = subprocess.run(command, capture_output=True, text=True)
     return done.returncode, done.stdout
 
