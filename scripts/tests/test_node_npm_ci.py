@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -55,9 +56,12 @@ def scripts(**changes: str | None) -> dict[str, str]:
 
 
 def block(heading: str) -> str:
-    """文書の、見出しの下にある最初の sh の block。"""
+    """文書の、見出しのすぐ下の block。間に別の見出しがあるか、sh でなければ落ちる。"""
     text = DOCUMENT.read_text(encoding="utf-8")
-    found = re.search(rf"^#+ {re.escape(heading)}$.*?^```sh\n(.*?)^```$", text, re.M | re.S)
+    words = r"(?:(?!#|```).*\n)*"
+    found = re.search(
+        rf"^#+ {re.escape(heading)}\n{words}```sh\n((?:(?!```).*\n)*)```$", text, re.M
+    )
     assert found, heading
     return found[1]
 
@@ -68,12 +72,15 @@ class DocumentTest(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.project = Path(directory.name)
+        self.home = Path(directory.name)
+        self.project = self.home / "project"
+        self.project.mkdir()
         self.expected = json.loads((FIXTURE / "package.json").read_text(encoding="utf-8"))
 
     def run_script(self, script: str) -> Any:
-        """空の project で走らせ、書かれた package.json を返す。"""
-        subprocess.run([*SHELL, script], cwd=self.project, check=True)
+        """空の project で走らせ、書かれた package.json を返す。user の npm の設定と環境変数は渡さない。"""
+        given = {"PATH": os.environ["PATH"], "HOME": str(self.home)}
+        subprocess.run([*SHELL, script], cwd=self.project, env=given, check=True)
         return json.loads((self.project / "package.json").read_text(encoding="utf-8"))
 
     def test_start(self) -> None:
@@ -85,7 +92,9 @@ class DocumentTest(unittest.TestCase):
         del self.expected["devDependencies"]
         self.assertEqual(written, self.expected | {"name": "demo-app"})
         names = {str(p.relative_to(self.project)) for p in self.project.rglob("*") if p.is_file()}
-        self.assertLessEqual({"tsconfig.json", ".oxlintrc.json", ".npmrc"}, names)
+        # lock は、依存を入れる行が作る。
+        listed = subprocess.check_output(["git", "ls-files"], cwd=FIXTURE, text=True).split()
+        self.assertEqual(names, set(listed) - {"package-lock.json"})
         for name in names - {"package.json"}:
             with self.subTest(name=name):
                 self.assertEqual((self.project / name).read_bytes(), (FIXTURE / name).read_bytes())
