@@ -39,6 +39,8 @@ ECOSYSTEMS = {
     "python-uv": {"uv", "github-actions"},
     "node-npm": {"npm", "github-actions"},
 }
+# template の CI が使う、外部の action。増やすときは、.github/dependabot.yml のまとまりからも外す。
+TEMPLATE_ACTIONS = ["actions/checkout"]
 HEADINGS = {
     "docs/bundles/python-uv.md": {"型の検査を始める", "検査を見送る"},
     "docs/bundles/node-npm.md": {"型の検査を始める", "検査を見送る"},
@@ -266,18 +268,13 @@ class PromisesTest(unittest.TestCase):
         self.assertRegex(checkouts.pop(), r"^actions/checkout@[0-9a-f]{40} # v[0-9.]+$")
 
     def test_template_actions_are_not_grouped(self) -> None:
-        # template にもある外部の action を上げる Dependabot の PR は、上の test で必ず落ちる。まとまりに入れると、ほかの更新も止まる。
-        uses: set[str] = set()
-        for path in ROOT.glob("templates/*/.github/workflows/ci.yml.jinja"):
-            uses |= set(re.findall(r"uses: ([^@\s]+)@", path.read_text(encoding="utf-8")))
-        shared = sorted(name for name in uses if not name.startswith("kosako/"))
-        self.assertEqual(shared, ["actions/checkout"])
+        # template にもある action を上げる Dependabot の PR は、上の test で必ず落ちる。まとまりに入れると、ほかの更新も止まる。
         updates = load(ROOT / ".github/dependabot.yml")["updates"]
         (actions,) = (u for u in updates if u["package-ecosystem"] == "github-actions")
         self.assertEqual(set(actions["groups"]), {"minor-and-patch", "security"})
         for name, group in actions["groups"].items():
             with self.subTest(group=name):
-                self.assertEqual(group["exclude-patterns"], shared)
+                self.assertEqual(group["exclude-patterns"], TEMPLATE_ACTIONS)
 
     def test_bundles_share_their_names(self) -> None:
         # 文書、部品、template、見本が同じ名前を使い、入口の 3 つの文書から着ける。
@@ -359,6 +356,9 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(set(job), {"runs-on", "timeout-minutes", "steps"})
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
         self.assertEqual(job["timeout-minutes"], 15)
+        names = [step.get("uses", "").partition("@")[0] for step in job["steps"]]
+        own = f"kosako/engineering-catalog/actions/{component}"
+        self.assertEqual(names, [*TEMPLATE_ACTIONS, own])
         checkout, call = job["steps"]
         for step in (checkout, call):
             self.assertEqual(set(step), {"uses", "with"})
