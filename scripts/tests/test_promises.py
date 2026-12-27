@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
 from datetime import date
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -197,6 +199,7 @@ class PromisesTest(unittest.TestCase):
         for record in (exception, selection, own):
             # 型まで見る。True は 1 と等しく、[4] も項目の名前だけなら同じに見える。
             self.assertIs(type(record["schema_version"]), int)
+            self.assertIs(type(record["exceptions"]), list)
             self.assertEqual(record["schema_version"], 1)
             for item in record["exceptions"]:
                 # review_when は、日付でも文でもよい。YAML は日付を date と読む。
@@ -208,6 +211,7 @@ class PromisesTest(unittest.TestCase):
             self.assertEqual(set(record), {"schema_version", "selection", "exceptions"})
             self.assertEqual(set(record["selection"]), {"fit", "technologies"})
             self.assertIs(type(record["selection"]["fit"]), str)
+            self.assertIs(type(record["selection"]["technologies"]), list)
             for item in record["selection"]["technologies"]:
                 # detail は、詳しい記録が無ければ行ごと消してよい。
                 self.assertEqual(set(item) | {"detail"}, TECHNOLOGY)
@@ -280,25 +284,26 @@ class PromisesTest(unittest.TestCase):
         def number(version: str) -> tuple[int, ...]:
             return tuple(int(part) for part in version.removeprefix("v").split("."))
 
-        text = "".join(path.read_text(encoding="utf-8") for path in ROOT.glob("docs/bundles/*.md"))
-        blocks = re.findall(r"^ *```sh\n(.*?)^ *```$", text, re.M | re.S)
-        lines = [
-            line
-            for block in blocks
-            for line in block.splitlines()
-            if re.search(r"copier[ =]", line)
-        ]
-        self.assertTrue(lines)
-        # 版の無い command と、読み取れない書き方を、数えずに通さない。
-        command = r" *uvx --from copier==(\S+) copier (?:copy|update) .*--vcs-ref (\S+) .*"
-        found = {(m[1], m[2]) if (m := re.fullmatch(command, line)) else line for line in lines}
+        texts = [path.read_text(encoding="utf-8") for path in ROOT.glob("docs/bundles/*.md")]
+        tokens = [token for text in texts for token in check_docs.PARSER.parse(text)]
+        blocks = [token.content for token in tokens if token.type in ("fence", "code_block")]
+        lines = [line for block in blocks for line in block.splitlines() if "copier" in line]
+        found = set()
+        for args in (shlex.split(line, comments=True) for line in lines):
+            if not {"copy", "update"} & set(args):
+                continue
+            # 版の無い command と、2 つ書いた command を、数えずに通さない。
+            copier = [arg.partition("==")[2] for arg in args if arg.startswith("copier==")]
+            ref = [value for name, value in pairwise(args) if name == "--vcs-ref"]
+            self.assertEqual((len(copier), len(ref)), (1, 1), args)
+            found.add((copier[0], ref[0]))
         self.assertEqual(len(found), 1, found)
-        copier, ref = found.pop()
+        ((copier_version, version),) = found
         tags = git(ROOT, "tag", "--list", "v*").split()
         self.assertTrue(tags, "版の tag が無い。git fetch --tags で取る")
-        self.assertGreaterEqual(number(ref), max(map(number, tags)))
+        self.assertGreaterEqual(number(version), max(map(number, tags)))
         oldest = load(ROOT / "copier.yml")["_min_copier_version"]
-        self.assertGreaterEqual(number(copier), number(oldest))
+        self.assertGreaterEqual(number(copier_version), number(oldest))
 
 
 class TemplateTest(unittest.TestCase):
