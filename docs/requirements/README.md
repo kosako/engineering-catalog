@@ -75,7 +75,7 @@ engineering-catalog が product の repo に求める、合否のある基準。
 
 ```yaml
 # engineering-catalog の記録の file (engineering-catalog の docs/requirements/README.md)。
-# 使う部品と版は書かない (ci.yml の pin が正本)。exceptions には、品質の基準の例外だけを書く。
+# exceptions には、品質の基準の例外だけを書く。
 schema_version: 1
 exceptions:
   - requirement: quality.lint-format
@@ -98,8 +98,8 @@ exceptions:
 
 - file は product の PR が作り、CI で検査を止める変更と同じ PR で書く。戻したら、その項目を消す。
 - 記録した条件は、合格に数えない。当てはまらない条件は、外したことにならないので書かない。
-- 同じ file の `selection` には、技術の選定の記録を書く。例外が無く、選定の記録だけが残るときは、`exceptions: []` と書く。
-  どちらも無ければ、file を消す。
+- 例外が無いときは、`exceptions: []` と書く。key の無い file を、読む道具が誤りとして扱うためである。ほかに書いたものも無ければ、file を消す。
+- 使う部品と、道具の版は書かない。`ci.yml` と lock が正本になる。
 
 ## 基準を後から当てるとき
 
