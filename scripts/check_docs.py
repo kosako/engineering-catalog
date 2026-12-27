@@ -481,10 +481,12 @@ def check_values(docs: Docs) -> Found:
                     n,
                     f"今の状態「{value}」が、{REQUIREMENTS} の「書き方」に無い。ある値に直す",
                 )
-    table = list(rows(docs.prose(TECHNOLOGIES)))
-    grades = {row["値"] for _, row in table if "値" in row}
+    grades = {row.get("値") for _, row in rows(docs.section(TECHNOLOGIES, "推奨度"))} - {"", None}
+    table = list(rows(docs.section(TECHNOLOGIES, "表")))
+    if not table:
+        yield TECHNOLOGIES, 1, "節「表」に、技術の行が無い。見出しを「表」に戻す"
     for n, row in table:
-        if "ID" in row and (value := row.get("推奨度", "")) not in grades:
+        if (value := row.get("推奨度", "")) not in grades:
             yield TECHNOLOGIES, n, f"推奨度「{value}」が「推奨度」の表に無い。ある値に直す"
 
 
@@ -494,12 +496,17 @@ def check_counts(docs: Docs) -> Found:
     written = [(n, m) for n, line in lines if (m := EACH.search(line))]
     if len(written) != 1:
         yield ENTRY, 1, "「A の 9 問と、当たる性質の 2 問ずつ」の形の文が 1 つでない。1 つだけ書く"
-    names = (re.findall(r"`([a-z]+)`", row["番号"]) for _, row in docs.questions)
-    found = Counter(name[0] if name else "" for name in names)
+    found: Counter[str] = Counter()
+    for (n, row), i in zip(docs.questions, docs.asked, strict=True):
+        marked = re.search(r"`([a-z]+)`", row["番号"])
+        # 番号の形でない行は、検査「番号」が落とす。
+        if i and not marked and not i.startswith("A"):
+            yield ENTRY, n, f"問い {i} に性質が無い。性質を書くか、番号を A で始める"
+        found[marked[1] if marked else ""] += bool(marked) or i.startswith("A")
     for n, m in written:
         for name in ["", *sorted(docs.properties)]:
             if found[name] != int(m[2] if name else m[1]):
-                what = f"性質 {name} の問い" if name else "性質の無い問い"
+                what = f"性質 {name} の問い" if name else "A の問い"
                 yield ENTRY, n, f"{what}が表に {found[name]} 個ある。文の数か表を直す"
     for n, line in lines:
         m = LISTED.search(line)

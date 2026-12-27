@@ -83,7 +83,7 @@ GOOD = {
 """,
     TECHNOLOGIES: """\
 # 技術
-
+## 表
 | ID | 役割 | 推奨度 |
 | --- | --- | --- |
 | `sqlite` | 記録の置き場 | 選択可 |
@@ -553,13 +553,19 @@ class CheckTest(unittest.TestCase):
         requirements = "docs/requirements/README.md"
         found = self.swap(requirements, "## 書き方", "## 形")
         self.assertEqual(found, [(REQUIREMENT, n, "値") for n in (14, 15, 16)])
-        found = self.swap(TECHNOLOGIES, "| 値 | 意味 |", "| 名 | 意味 |")
-        self.assertEqual(found, [(TECHNOLOGIES, n, "値") for n in (5, 6)])
+        for old, new in (("| 値 | 意味 |", "| 名 | 意味 |"), ("## 推奨度", "## 勧め方")):
+            with self.subTest(new=new):
+                found = self.swap(TECHNOLOGIES, old, new)
+                self.assertEqual(found, [(TECHNOLOGIES, n, "値") for n in (5, 6)])
+        found = self.swap(TECHNOLOGIES, "## 表", "## 一覧")
+        self.assertEqual(found, [(TECHNOLOGIES, 1, "値")])
+        # 値の表にも空の行があると、空の欄が「ある値」に見える。
+        empty = GOOD[TECHNOLOGIES].replace("選択可", "")
+        self.assertEqual(self.run_with({TECHNOLOGIES: empty}), [(TECHNOLOGIES, 5, "値")])
 
     def test_question_counts(self) -> None:
         second = "| B2 `data` | |\n\nA の"
         for old, new, line in (
-            ("| B1 `data` |", "| B1 |", 10),
             ("\nA の", second, 11),
             ("A の 1 問", "A の 2 問", 10),
             ("性質の 1 問", "性質の 2 問", 10),
@@ -569,6 +575,12 @@ class CheckTest(unittest.TestCase):
         ):
             with self.subTest(old=old, new=new):
                 self.assertEqual(set(self.swap(ENTRY, old, new)), {(ENTRY, line, "問いの数")})
+        # 性質の書き忘れと、A の問いが減ったことは、数が合っていても見つける。
+        for old, new in (("| B1 `data` |", "| B1 |"), ("| A1 |", "| J1 |")):
+            with self.subTest(old=old, new=new):
+                found = [x for x in self.swap(ENTRY, old, new) if x[2] == "問いの数"]
+                self.assertIn((ENTRY, 10, "問いの数"), found)
+                self.assertTrue({n for _, n, _ in found} & {7, 8})
         # 性質を足して、問いを足し忘れたとき。
         added = GOOD["docs/requirements/README.md"].replace(
             "| 持つ |\n", "| 持つ |\n| `ui` | 使う |\n"
