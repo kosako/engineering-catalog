@@ -552,7 +552,7 @@ class CheckTest(unittest.TestCase):
     def test_fixed_values_need_their_owner(self) -> None:
         requirements = "docs/requirements/README.md"
         found = self.swap(requirements, "## 書き方", "## 形")
-        self.assertEqual(found, [(REQUIREMENT, n, "値") for n in (14, 15, 16)])
+        self.assertEqual(found, [(requirements, 1, "値")] * 2)
         for old, new in (("| 値 | 意味 |", "| 名 | 意味 |"), ("## 推奨度", "## 勧め方")):
             with self.subTest(new=new):
                 found = self.swap(TECHNOLOGIES, old, new)
@@ -578,6 +578,7 @@ class CheckTest(unittest.TestCase):
             ("A1 は設定", "A1 と B1 は設定", 10),
             ("A の 1 問と、", "", 1),
             ("次の 1 問では", "次の 1問では", 1),
+            ("並べて書く。", "並べて書く。次の 1 問では、A1 を見る。", 1),
         ):
             with self.subTest(old=old, new=new):
                 self.assertEqual(set(self.swap(ENTRY, old, new)), {(ENTRY, line, "問いの数")})
@@ -600,10 +601,14 @@ class CheckTest(unittest.TestCase):
 
     def test_table_rows_are_read_as_written(self) -> None:
         # Markdown は、字下げした行も、頭の「|」の無い行も、表の行として出す。
-        for row in (" | `python` | なし | 第一候補 |", "`python` | なし | 第一候補"):
-            with self.subTest(row=row):
-                found = self.swap(TECHNOLOGIES, "| `python` | なし | 第一候補 |", row)
-                self.assertEqual(found, [(TECHNOLOGIES, 6, "表")])
+        row, line = "| `python` | なし | 第一候補 |", "| 推奨度 |\n| --- |"
+        for old, new, n in (
+            (row, " " + row, 6),
+            (row, row.strip("| "), 6),
+            (line, line.replace("\n", "\n "), 4),
+        ):
+            with self.subTest(new=new):
+                self.assertIn((TECHNOLOGIES, n, "表"), self.swap(TECHNOLOGIES, old, new))
 
     # 網羅
 

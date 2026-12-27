@@ -108,8 +108,9 @@ CONDITIONS = re.compile(
     r"(?: list_item_open1\.[1-9]\d*(?: paragraph_open2 plain3)+)+"
     r"(?: paragraph_open0 plain1)*"
 )
-# 「今の状態」の列を持つ要求。
+# 「今の状態」の列を持つ要求と、書いてよい値。意味は、要求の README の「書き方」にある。
 STATED = re.compile(r"(?:quality|testing)\.")
+STATES = ("部品が満たす", "組み合わせによる")
 # 問いの数を書いた文。
 EACH = re.compile(r"A の (\d+) 問と、当たる性質の (\d+) 問ずつ")
 LISTED = re.compile(r"次の (\d+) 問では")
@@ -202,8 +203,9 @@ class Page:
             for item, _, text in zip(tokens, tokens[1:], tokens[2:], strict=False)
             if item.type == "list_item_open" and item.level == 1 and item.info and item.map
         ]
-        # 表の行。
-        self.rows = [t.map[0] + 1 for t in tokens if t.type == "tr_open" and t.map]
+        # 表の行。列の名前の行と、区切りの行も含める。
+        tables = [t.map for t in tokens if t.type == "table_open" and t.map]
+        self.rows = [n for start, end in tables for n in range(start + 1, end + 1)]
         # 画面に出る link の先、図の先、link の外の文。どれも行の番号を持つ。
         self.links: Lines = []
         self.images: Lines = []
@@ -472,16 +474,18 @@ def check_names(docs: Docs) -> Found:
 
 def check_values(docs: Docs) -> Found:
     """決まった値で書く欄に、持ち主の節にある値だけを書く。空の欄も落とす。"""
-    states, inside = set(), False
-    for _, line in docs.section(REQUIREMENTS, "書き方"):
-        # 値は、「今の状態」のことを書いた項目の、すぐ下の list にある。
-        inside = "「今の状態」" in line if line.startswith("- ") else inside
-        if inside and (m := re.match(r"  - (\S+): ", line)):
-            states.add(m[1])
+    written = [line.strip() for _, line in docs.section(REQUIREMENTS, "書き方")]
+    for state in STATES:
+        if not any(line.startswith(f"- {state}: ") for line in written):
+            yield (
+                REQUIREMENTS,
+                1,
+                f"「書き方」に、今の状態「{state}」の説明が無い。書くか STATES を直す",
+            )
     for i, f in docs.requirements.items():
         # 「今の状態」の列を持つのは、組み合わせが満たす、この 2 種類だけ。
         for n, row in rows(docs.section(f, "確かめ方")) if STATED.match(i) else ():
-            if (value := row.get("今の状態", "")) not in states:
+            if (value := row.get("今の状態", "")) not in STATES:
                 yield (
                     f,
                     n,
@@ -499,8 +503,8 @@ def check_values(docs: Docs) -> Found:
 def check_counts(docs: Docs) -> Found:
     """問いの数が、「問い」の節の文に書いた数と合う。product は、文の数を頼りに答えるためである。"""
     lines = docs.section(ENTRY, "問い")
-    each = [(n, m) for n, line in lines if (m := EACH.search(line))]
-    listed = [(n, m) for n, line in lines if (m := LISTED.search(line))]
+    each = [(n, m) for n, line in lines for m in EACH.finditer(line)]
+    listed = [(n, m) for n, line in lines for m in LISTED.finditer(line)]
     for form, read in (("A の 9 問と、当たる性質の 2 問ずつ", each), ("次の 7 問では", listed)):
         if len(read) != 1:
             yield ENTRY, 1, f"「{form}」の形の文が 1 つでない。この形で、1 つだけ書く"
