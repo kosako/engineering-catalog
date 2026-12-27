@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -19,6 +20,9 @@ from component import isolated_git, render
 from copier import run_copy, run_update
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import check_docs  # noqa: E402
 
 # 部品の入力と既定。
 INPUTS = {
@@ -39,6 +43,47 @@ HEADINGS = {
 }
 # 要求の文書の節。ほかの repo の監査が、この見出しで条件を読む。
 SECTIONS = ["目的", "当てはまる repo", "満たす条件", "確かめ方", "外すとき"]
+# 要求の ID と、条件の数。条件は最後に足し、外すときも番号を残すので、数は減らない。
+CONDITIONS = {
+    "ci.hardened-workflow": 6,
+    "deps.update-automation": 4,
+    "quality.lint-format": 4,
+    "quality.type-check": 5,
+    "testing.ci-test-evidence": 5,
+}
+# 考え方の数。DP-1 から欠けずに並ぶ。
+PRINCIPLES = 13
+GUIDELINES = {
+    "data.lifecycle",
+    "design.auth-boundary",
+    "design.boundaries",
+    "design.failure-handling",
+    "llm.product",
+    "ops.running",
+    "product.experience",
+    "security.product",
+    "testing.real-conditions",
+    "testing.writing-tests",
+}
+PROPERTIES = {"data", "people", "network", "unattended", "external", "ui", "publish", "llm"}
+TECHNOLOGIES = {
+    "copier",
+    "dependabot",
+    "github-actions",
+    "launchd-batch",
+    "node-test",
+    "obsidian",
+    "pydantic",
+    "pytest",
+    "python",
+    "sqlite",
+    "telegram-bot-api",
+    "typescript",
+    "vitest",
+}
+# 記録の file の、例外 1 件と、技術 1 件の項目。
+EXCEPTION = {"requirement", "condition", "decision", "reason", "review_when", "issue"}
+TECHNOLOGY = {"id", "why", "alternatives", "review_when", "detail"}
 
 
 def load(path: Path) -> Any:
@@ -110,6 +155,45 @@ class PromisesTest(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 self.assertEqual(re.findall(r"^## (.+)$", text, re.M), SECTIONS)
 
+    def test_ids(self) -> None:
+        # 足したら、上の一覧にも足す。消すか名前を変えると、product の記録が、別のものを指すか、何も指さなくなる。
+        docs = check_docs.Docs(check_docs.read(ROOT))
+        self.assertEqual({i: len(items) for i, items in docs.conditions.items()}, CONDITIONS)
+        self.assertEqual(set(docs.guidelines), GUIDELINES)
+        titles = [title for _, _, title in docs.pages[check_docs.PRINCIPLES].headings]
+        principles = [title for title in titles if title.startswith("DP-")]
+        self.assertEqual(principles, [f"DP-{n}" for n in range(1, PRINCIPLES + 1)])
+        for path, title, wanted in (
+            (check_docs.REQUIREMENTS, "product の性質", PROPERTIES),
+            (check_docs.TECHNOLOGIES, "表", TECHNOLOGIES),
+        ):
+            with self.subTest(path=path):
+                listed = [row["ID"] for _, row in check_docs.rows(docs.section(path, title))]
+                self.assertEqual(sorted(listed), sorted(wanted))
+
+    def test_record_file(self) -> None:
+        def sample(path: str, heading: str) -> Any:
+            text = (ROOT / path).read_text(encoding="utf-8")
+            found = re.search(rf"^#+ {heading}$.*?^```yaml\n(.*?)^```$", text, re.M | re.S)
+            assert found, heading
+            return yaml.safe_load(found[1])
+
+        exception = sample(check_docs.REQUIREMENTS, "記録の file の形")
+        self.assertEqual(set(exception), {"schema_version", "exceptions"})
+        self.assertEqual([set(item) for item in exception["exceptions"]], [EXCEPTION])
+        selection = sample(check_docs.TECHNOLOGIES, "選定の記録の形")
+        self.assertEqual([set(i) for i in selection["selection"]["technologies"]], [TECHNOLOGY])
+        own = load(ROOT / ".github/engineering-catalog.yaml")
+        for record in (selection, own):
+            self.assertEqual(set(record), {"schema_version", "selection", "exceptions"})
+            self.assertEqual(set(record["selection"]), {"fit", "technologies"})
+            self.assertEqual(record["exceptions"], [])
+            for item in record["selection"]["technologies"]:
+                # detail は、詳しい記録が無ければ行ごと消してよい。
+                self.assertEqual(set(item) | {"detail"}, TECHNOLOGY)
+        for record in (exception, selection, own):
+            self.assertEqual(record["schema_version"], 1)
+
     def test_json_has_one_value_per_key(self) -> None:
         """json は、重なった key の最後だけを残し、NaN も通す。どちらも、読む道具で値が変わる。"""
 
@@ -157,6 +241,36 @@ class PromisesTest(unittest.TestCase):
                 )
         self.assertEqual(len(checkouts), 1, checkouts)
         self.assertRegex(checkouts.pop(), r"^actions/checkout@[0-9a-f]{40} # v[0-9.]+$")
+
+    def test_bundles_share_their_names(self) -> None:
+        # 文書、部品、template、見本が同じ名前を使い、入口の 3 つの文書から着ける。
+        names = set(ECOSYSTEMS)
+        documents = {path.stem for path in ROOT.glob("docs/bundles/*.md")} - {"README"}
+        self.assertEqual(documents, names)
+        self.assertEqual({component.removesuffix("-ci") for component in INPUTS}, names)
+        # 見本の directory には、組み合わせでないもの (junit、zizmor) もある。
+        self.assertLessEqual(names, {path.name for path in ROOT.glob("tests/fixtures/*")})
+        docs = check_docs.Docs(check_docs.read(ROOT))
+        for path in ("README.md", check_docs.INDEX, check_docs.BUNDLES):
+            links = {to for _, _, to, _ in docs.resolve(path, docs.pages[path].links)}
+            with self.subTest(path=path):
+                self.assertLessEqual({f"docs/bundles/{name}.md" for name in names}, links)
+
+    def test_commands_name_one_version(self) -> None:
+        # 文書の command の版は Dependabot が上げない。直し忘れると、始めた product に古い template が入る。
+        def number(version: str) -> tuple[int, ...]:
+            return tuple(int(part) for part in version.removeprefix("v").split("."))
+
+        text = "".join(path.read_text(encoding="utf-8") for path in ROOT.glob("docs/bundles/*.md"))
+        refs = set(re.findall(r"--vcs-ref (\S+)", text))
+        self.assertEqual(len(refs), 1, refs)
+        self.assertGreaterEqual(
+            number(refs.pop()), max(map(number, git(ROOT, "tag", "--list", "v*").split()))
+        )
+        copiers = set(re.findall(r"copier==(\S+)", text))
+        self.assertEqual(len(copiers), 1, copiers)
+        oldest = load(ROOT / "copier.yml")["_min_copier_version"]
+        self.assertGreaterEqual(number(copiers.pop()), number(oldest))
 
 
 class TemplateTest(unittest.TestCase):
