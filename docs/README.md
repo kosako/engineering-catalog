@@ -47,7 +47,7 @@ engineering-catalog が扱う観点から、答えのある所を引く索引で
 | schema の変更と migration | `data.lifecycle` の[変える](guidelines/data.lifecycle.md#変える) |
 | backup、restore と消失への備え | `data.lifecycle` の[戻す](guidelines/data.lifecycle.md#戻す) |
 | 保持、削除と最小化 | `data.lifecycle` の[消す](guidelines/data.lifecycle.md#消す) |
-| 取り込みと派生データ | `data.lifecycle` の[取り込む](guidelines/data.lifecycle.md#取り込む) |
+| 取り込みと派生データ | `data.lifecycle` の[取り込む](guidelines/data.lifecycle.md#取り込む)。派生データの正本と作り直し方は[表し方](guidelines/data.lifecycle.md#表し方)、期限は[消す](guidelines/data.lifecycle.md#消す) |
 
 ## 5. QA (検証とテスト)
 

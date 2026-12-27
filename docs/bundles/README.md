@@ -7,10 +7,11 @@
 
 | 組み合わせ | 選ぶとき |
 | --- | --- |
-| [python-uv](python-uv.md) | root に `pyproject.toml` がある、または Python で始める |
-| [node-npm](node-npm.md) | root に `package.json` がある、または TypeScript か JavaScript で始める |
+| [python-uv](python-uv.md) | Python で、依存を uv で入れる |
+| [node-npm](node-npm.md) | TypeScript か JavaScript で、依存を npm で入れる |
 
-どちらの言語にするかは、[技術の表](../technologies/README.md#表) で決める。1 つの repo に 2 つの組み合わせを当てる形には、まだ対応していない。
+どちらの言語にするかは、[技術の表](../technologies/README.md#表) で決める。今ある repo は、選んだ文書の「当てはまる repo」に合うかを先に見る。
+合わないときと、どちらの行にも当たらないときは、[stack がまだ無いとき](#stack-がまだ無いとき) へ進む。1 つの repo に 2 つの組み合わせを当てる形には、まだ対応していない。
 
 組み合わせが決めるのは、言語、依存を入れる道具、CI の job の中身である。lint、整形、型、test の道具は、決めるか product に任せるかを、
 各文書の頭の表に書く。DB、認証、動かす場所は決めない。決めると、DB を替えるたびに
@@ -62,7 +63,8 @@ template の workflow は新しい file として足し、自分の workflow は
 
 ## stack がまだ無いとき
 
-Go や Swift など、組み合わせの無い stack は、次の 4 つから始める。
+Go や Swift のように言語が違うとき、pnpm や Poetry のように依存を入れる道具だけが違うとき、repo の形が組み合わせの「当てはまる repo」に合わないときは、次の 4 つから始める。
+要求は、どれも先に「当てはまる repo」を見て、合うものだけを当てる。
 
 1. stack に依らない要求 (`ci.hardened-workflow`、`deps.update-automation`) は、そのまま当てる。
 2. `quality.` と `testing.` の要求は、上の約束の 2 から 5 に合わせて自分の `ci.yml` に書く。job の名前は `test`、結果は JUnit XML にする。
