@@ -192,15 +192,31 @@ class MainTest(unittest.TestCase):
 
     def test_the_guide_names_real_headings(self) -> None:
         # 誤りの文が案内する節が、組み合わせの文書にあるかを見る (見出しを変えたら、ここで止まる)。
-        document = Path(__file__).resolve().parents[2] / "docs/bundles/python-uv.md"
+        document = Path(__file__).resolve().parents[2] / check_mypy_config.DOCUMENT
         headings = {
             line.lstrip("#").strip()
             for line in document.read_text(encoding="utf-8").splitlines()
             if line.startswith("#")
         }
         for title in ("型の検査を始める", "検査を見送る"):
-            self.assertIn(f"「{title}」", check_mypy_config.GUIDE)
+            self.assertIn(f"「{title}」", check_mypy_config.guide(""))
             self.assertIn(title, headings)
+
+    def test_the_guide_points_to_the_version_in_use(self) -> None:
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        for ref, version in (
+            (sha, sha),
+            ("v0.4.1", "v0.4.1"),
+            ("_fix/1-name", "_fix/1-name"),
+            ("", "main"),  # 手元の path で呼ぶと、版が無い
+            ("${{ github.action_ref }}", "main"),
+            ("v0.4.1\n::error::x", "main"),
+            ("v0.4.1\n", "main"),
+            ("v0.4.1+build.2", "main"),
+        ):
+            with self.subTest(ref=ref):
+                url = f"https://github.com/kosako/engineering-catalog/blob/{version}/{check_mypy_config.DOCUMENT}"
+                self.assertTrue(check_mypy_config.guide(ref).endswith(f": {url}"))
 
 
 if __name__ == "__main__":

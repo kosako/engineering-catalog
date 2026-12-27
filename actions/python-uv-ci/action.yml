@@ -67,10 +67,13 @@ runs:
       shell: bash
       run: uv run ruff format --check .
 
-    # mypy は、設定が抜けていても成功で終わることがあるので、pyproject.toml の全体の設定を先に見る。
+    # mypy は、設定が抜けていても成功で終わることがあるので、pyproject.toml の全体の設定を先に見る。誤りの案内が、呼ぶ側の
+    # 使っている版の文書を指すように、部品を呼んだ版を渡す。
     - name: Check mypy settings
       if: inputs.type-check == 'true'
       shell: bash
+      env:
+        COMPONENT_REF: ${{ github.action_ref }}
       run: uv run --no-project --python '>=3.11' -- python -I -B "$GITHUB_ACTION_PATH/check_mypy_config.py"
 
     # 引数を渡さず、設定はすべて呼ぶ側の pyproject.toml の [tool.mypy] から読む (手元の uv run mypy と同じ検査になる)。
