@@ -526,9 +526,12 @@ def check_counts(docs: Docs) -> Found:
                 what = f"性質 {name} の問い" if name else "A の問い"
                 yield ENTRY, n, f"{what}が表に {found[name]} 個ある。文の数か表を直す"
     for n, m in listed:
-        # この行の番号は、どれも問いを指す。表に無い文字で始まる番号も数える。
-        if (count := len(set(QUESTION.findall(m.string)))) != int(m[1]):
-            yield ENTRY, n, f"「{m[0]}」の行に、問いの番号が {count} 個ある。文の数か番号を直す"
+        # この行の番号は、どれも問いを指す。表に無い文字で始まる番号も見る。
+        numbers = set(QUESTION.findall(m.string))
+        for i in sorted(numbers.difference(docs.asked)):
+            yield ENTRY, n, f"「{m[0]}」の行の {i} が、問いの表に無い。今ある番号に直す"
+        if (count := len(numbers.intersection(docs.asked))) != int(m[1]):
+            yield ENTRY, n, f"「{m[0]}」の行に、表にある問いが {count} 個ある。文の数か番号を直す"
 
 
 def check_coverage(docs: Docs) -> Found:
