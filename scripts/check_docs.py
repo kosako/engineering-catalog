@@ -60,7 +60,8 @@ LIMITS = {
     "AGENTS.md": 90,
     "CLAUDE.md": 1,
     "docs/README.md": 200,
-    "docs/production-readiness.md": 145,
+    # 問いの表と、問いごとの決まりの表を、行き来しないで読めるように 1 枚に置く分だけ長い。
+    "docs/production-readiness.md": 170,
     "docs/principles.md": 220,
     "docs/requirements/": 45,
     "docs/requirements/quality.type-check.md": 60,
@@ -113,7 +114,7 @@ STATED = re.compile(r"(?:quality|testing)\.")
 STATES = ("部品が満たす", "組み合わせによる")
 # 問いの数を書いた文。
 EACH = re.compile(r"A の (\d+) 問と、当たる性質の (\d+) 問ずつ")
-LISTED = re.compile(r"次の (\d+) 問では")
+LISTED = re.compile(r"「並べる物」のある (\d+) 問では")
 KIND = re.compile(r"\s+- (?:機械|test|記録|review): \S")
 
 SUFFIXES = "md|ya?ml|json|toml|py|ts|js|db|xml"
@@ -507,7 +508,10 @@ def check_counts(docs: Docs) -> Found:
     lines = docs.section(ENTRY, "問い")
     each = [(n, m) for n, line in lines for m in EACH.finditer(line)]
     listed = [(n, m) for n, line in lines for m in LISTED.finditer(line)]
-    for form, read in (("A の 9 問と、当たる性質の 2 問ずつ", each), ("次の 7 問では", listed)):
+    for form, read in (
+        ("A の 9 問と、当たる性質の 2 問ずつ", each),
+        ("「並べる物」のある 7 問では", listed),
+    ):
         if len(read) != 1:
             yield ENTRY, 1, f"「{form}」の形の文が 1 つでない。この形で、1 つだけ書く"
     found: Counter[str] = Counter()
@@ -525,13 +529,20 @@ def check_counts(docs: Docs) -> Found:
             if found[name] != int(m[2] if name else m[1]):
                 what = f"性質 {name} の問い" if name else "A の問い"
                 yield ENTRY, n, f"{what}が表に {found[name]} 個ある。文の数か表を直す"
+    # 同じ決まりの問いは、「E1、E2」のように 1 行にまとめてある。
+    special = [
+        (n, i, bool(row["並べる物"]))
+        for n, row in rows(lines)
+        if "並べる物" in row
+        for i in row.get("問い", "").split("、")
+    ]
+    times = Counter(i for _, i, _ in special)
+    for n, i, _ in special:
+        if not i or i not in docs.asked or times[i] > 1:
+            yield ENTRY, n, f"問いごとの決まりの「{i}」が、問いの表に無いか、2 回出る。1 回だけ書く"
     for n, m in listed:
-        # この行の番号は、どれも問いを指す。表に無い文字で始まる番号も見る。
-        numbers = set(QUESTION.findall(m.string))
-        for i in sorted(numbers.difference(docs.asked)):
-            yield ENTRY, n, f"「{m[0]}」の行の {i} が、問いの表に無い。今ある番号に直す"
-        if (count := len(numbers.intersection(docs.asked))) != int(m[1]):
-            yield ENTRY, n, f"「{m[0]}」の行に、表にある問いが {count} 個ある。文の数か番号を直す"
+        if (count := sum(there for _, _, there in special)) != int(m[1]):
+            yield ENTRY, n, f"「並べる物」のある問いが {count} 個ある。文の数か表を直す"
 
 
 def check_coverage(docs: Docs) -> Found:
