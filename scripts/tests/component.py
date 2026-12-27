@@ -26,6 +26,9 @@ WORKERS = 4
 
 SHELL = ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c"]
 
+# 部品を呼んだ版の代わり。
+ACTION_REF = "0123456789abcdef0123456789abcdef01234567"
+
 # step に渡さない環境変数。VIRTUAL_ENV はこの repo の環境を指し、token は見本の道具に要らない。
 WITHHELD = ("VIRTUAL_ENV", "GH_TOKEN", "GITHUB_TOKEN")
 
@@ -57,7 +60,8 @@ def run_component(action: Path, project: Path, given: dict[str, str]) -> tuple[s
     spec = yaml.safe_load((action / "action.yml").read_text(encoding="utf-8"))
     inputs = {name: item["default"] for name, item in spec["inputs"].items()} | given
     with tempfile.TemporaryDirectory() as temp:
-        values = {f"inputs.{name}": value for name, value in inputs.items()} | {"runner.temp": temp}
+        values = {f"inputs.{name}": value for name, value in inputs.items()}
+        values |= {"runner.temp": temp, "github.action_ref": ACTION_REF}
         env = {k: v for k, v in os.environ.items() if k not in WITHHELD}
         env["GITHUB_ACTION_PATH"] = str(action)
         for step in spec["runs"]["steps"]:

@@ -23,6 +23,8 @@ debug 用の option (semantic_analysis_only など)。これらは review で見
 
 from __future__ import annotations
 
+import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -46,10 +48,10 @@ BOOLEANS = {
     "false": False,
     "off": False,
 }
-GUIDE = (
-    "始め方は engineering-catalog の docs/bundles/python-uv.md の「型の検査を始める」に、すぐに直せないときの見送り方は"
-    "「検査を見送る」にある: https://github.com/kosako/engineering-catalog/blob/main/docs/bundles/python-uv.md"
-)
+DOCUMENT = "docs/bundles/python-uv.md"
+# 部品を呼んだ版 (commit の SHA、tag、branch)。action.yml が渡す。
+REF_VARIABLE = "COMPONENT_REF"
+REF = re.compile(r"[0-9A-Za-z][0-9A-Za-z._/-]*")
 
 
 def _flag(mypy: dict[str, object], name: str) -> bool | None:
@@ -162,6 +164,15 @@ def check(root: Path) -> list[tuple[str, str]]:
     return errors
 
 
+def guide(ref: str) -> str:
+    """直し方の案内。呼ぶ側が使っている版の文書を指す。版が分からないか、link にできない値なら、main の文書を指す。"""
+    version = ref if REF.fullmatch(ref) else "main"
+    return (
+        f"始め方は engineering-catalog の {DOCUMENT} の「型の検査を始める」に、すぐに直せないときの見送り方は"
+        f"「検査を見送る」にある: https://github.com/kosako/engineering-catalog/blob/{version}/{DOCUMENT}"
+    )
+
+
 def main(argv: list[str]) -> int:
     if len(argv) > 1:
         print("usage: check_mypy_config.py [<repo の root>]", file=sys.stderr)
@@ -170,7 +181,7 @@ def main(argv: list[str]) -> int:
     for name, message in errors:
         print(f"::error file={name}::型の検査の設定: {message}")
     if errors:
-        print(f"::error::{GUIDE}")
+        print(f"::error::{guide(os.environ.get(REF_VARIABLE, ''))}")
         return 1
     print("mypy の全体の設定は、決めた形になっている")
     return 0
