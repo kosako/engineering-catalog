@@ -6,6 +6,9 @@
 #
 # 部品 (composite action) の中の pin も上げるので、actions/ の下も見せる。ただし、その PR は pin-check の対象外
 # (pin-check が見るのは .github/workflows/ だけ) なので、AI の review で扱う。
+#
+# actions/checkout はどのまとまりにも入れず、1 つだけの PR にする。template の同じ pin は .jinja にあって Dependabot が
+# 上げないので、その PR は必ず CI が落ちる。まとめると、ほかの更新まで止まる。扱い方は AGENTS.md の「開発」にある。
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -21,10 +24,14 @@ updates:
         update-types:
           - "minor"
           - "patch"
+        exclude-patterns:
+          - "actions/checkout"
       security:
         applies-to: security-updates
         patterns:
           - "*"
+        exclude-patterns:
+          - "actions/checkout"
   # この repo の検査の道具と、部品を当てる見本の道具。
   - package-ecosystem: "uv"
     directories:
