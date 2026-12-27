@@ -29,7 +29,7 @@
 7. 組み合わせの表と、下の表を合わせると、要求の条件が全部 1 回ずつ出る。
 8. 見本の project を持ち、CI が template と部品を当てる。わざと壊した見本で、落ちることも見る。
 
-python-uv の入力 `pytest-args` は、この約束より前に公開した例外である。走った test を数える step は、runner に `python3` があることを前提にする。
+python-uv の入力 `pytest-args` は、この約束より前に公開した例外である。走った test を数える step は、runner に `python3` (3.9 以上) があることを前提にする。
 
 ## stack に依らない満たし方
 

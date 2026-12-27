@@ -15,6 +15,8 @@ package = false
 extend = "templates/python-uv/ruff-base.toml"
 # 見本は、部品を当てるときに自分の設定で検査する。
 extend-exclude = ["tests/fixtures"]
+# 部品の script は product の CI で動き、この repo より古い Python でも動く。新しい書き方への直しを勧めさせない。
+per-file-target-version = { "actions/check_junit.py" = "py39", "actions/python-uv-ci/*.py" = "py311" }
 
 [tool.ruff.lint]
 # 日本語の 1 字は幅 2 で数えられ、説明の文が 50 字で折れる。code の折り返しは整形が見る。
