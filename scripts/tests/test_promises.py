@@ -12,6 +12,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -81,8 +82,16 @@ TECHNOLOGIES = {
     "typescript",
     "vitest",
 }
-# 記録の file の、例外 1 件と、技術 1 件の項目。
-EXCEPTION = {"requirement", "condition", "decision", "reason", "review_when", "issue"}
+# 記録の file の、例外 1 件の項目と型。
+EXCEPTION = {
+    "requirement": str,
+    "condition": int,
+    "decision": str,
+    "reason": str,
+    "review_when": date,
+    "issue": int,
+}
+# 技術 1 件の項目。
 TECHNOLOGY = {"id", "why", "alternatives", "review_when", "detail"}
 
 
@@ -180,19 +189,29 @@ class PromisesTest(unittest.TestCase):
 
         exception = sample(check_docs.REQUIREMENTS, "記録の file の形")
         self.assertEqual(set(exception), {"schema_version", "exceptions"})
-        self.assertEqual([set(item) for item in exception["exceptions"]], [EXCEPTION])
+        self.assertEqual(len(exception["exceptions"]), 1)
         selection = sample(check_docs.TECHNOLOGIES, "選定の記録の形")
         self.assertEqual([set(i) for i in selection["selection"]["technologies"]], [TECHNOLOGY])
+        self.assertEqual(selection["exceptions"], [])
         own = load(ROOT / ".github/engineering-catalog.yaml")
+        for record in (exception, selection, own):
+            # 型まで見る。True は 1 と等しく、[4] も項目の名前だけなら同じに見える。
+            self.assertIs(type(record["schema_version"]), int)
+            self.assertEqual(record["schema_version"], 1)
+            for item in record["exceptions"]:
+                # review_when は、日付でも文でもよい。YAML は日付を date と読む。
+                when = type(item["review_when"])
+                self.assertIn(when, (str, date))
+                found = {name: type(value) for name, value in item.items()}
+                self.assertEqual(found, EXCEPTION | {"review_when": when})
         for record in (selection, own):
             self.assertEqual(set(record), {"schema_version", "selection", "exceptions"})
             self.assertEqual(set(record["selection"]), {"fit", "technologies"})
-            self.assertEqual(record["exceptions"], [])
+            self.assertIs(type(record["selection"]["fit"]), str)
             for item in record["selection"]["technologies"]:
                 # detail は、詳しい記録が無ければ行ごと消してよい。
                 self.assertEqual(set(item) | {"detail"}, TECHNOLOGY)
-        for record in (exception, selection, own):
-            self.assertEqual(record["schema_version"], 1)
+                self.assertLessEqual({type(value) for value in item.values()}, {str, date})
 
     def test_json_has_one_value_per_key(self) -> None:
         """json は、重なった key の最後だけを残し、NaN も通す。どちらも、読む道具で値が変わる。"""
@@ -262,15 +281,24 @@ class PromisesTest(unittest.TestCase):
             return tuple(int(part) for part in version.removeprefix("v").split("."))
 
         text = "".join(path.read_text(encoding="utf-8") for path in ROOT.glob("docs/bundles/*.md"))
-        refs = set(re.findall(r"--vcs-ref (\S+)", text))
-        self.assertEqual(len(refs), 1, refs)
-        self.assertGreaterEqual(
-            number(refs.pop()), max(map(number, git(ROOT, "tag", "--list", "v*").split()))
-        )
-        copiers = set(re.findall(r"copier==(\S+)", text))
-        self.assertEqual(len(copiers), 1, copiers)
+        blocks = re.findall(r"^ *```sh\n(.*?)^ *```$", text, re.M | re.S)
+        lines = [
+            line
+            for block in blocks
+            for line in block.splitlines()
+            if re.search(r"copier[ =]", line)
+        ]
+        self.assertTrue(lines)
+        # 版の無い command と、読み取れない書き方を、数えずに通さない。
+        command = r" *uvx --from copier==(\S+) copier (?:copy|update) .*--vcs-ref (\S+) .*"
+        found = {(m[1], m[2]) if (m := re.fullmatch(command, line)) else line for line in lines}
+        self.assertEqual(len(found), 1, found)
+        copier, ref = found.pop()
+        tags = git(ROOT, "tag", "--list", "v*").split()
+        self.assertTrue(tags, "版の tag が無い。git fetch --tags で取る")
+        self.assertGreaterEqual(number(ref), max(map(number, tags)))
         oldest = load(ROOT / "copier.yml")["_min_copier_version"]
-        self.assertGreaterEqual(number(copiers.pop()), number(oldest))
+        self.assertGreaterEqual(number(copier), number(oldest))
 
 
 class TemplateTest(unittest.TestCase):
