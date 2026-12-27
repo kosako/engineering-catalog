@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +18,10 @@ from typing import Any
 
 import yaml
 from component import ROOT, SHELL, WORKERS, render, run_component
+
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import check_docs  # noqa: E402
 
 ACTION = ROOT / "actions/node-npm-ci"
 FIXTURE = ROOT / "tests/fixtures/node-npm"
@@ -56,14 +60,13 @@ def scripts(**changes: str | None) -> dict[str, str]:
 
 
 def block(heading: str) -> str:
-    """文書の、見出しのすぐ下の block。間に別の見出しがあるか、sh でなければ落ちる。"""
-    text = DOCUMENT.read_text(encoding="utf-8")
-    words = r"(?:(?!#|```).*\n)*"
-    found = re.search(
-        rf"^#+ {re.escape(heading)}\n{words}```sh\n((?:(?!```).*\n)*)```$", text, re.M
-    )
-    assert found, heading
-    return found[1]
+    """文書の、見出しの下の最初の block。次の見出しまでに無いか、sh でなければ落ちる。"""
+    tokens = check_docs.PARSER.parse(DOCUMENT.read_text(encoding="utf-8"))
+    titles = [token.content if token.type == "inline" else "" for token in tokens]
+    rest = tokens[titles.index(heading) + 1 :]
+    first = next(token for token in rest if token.type in ("fence", "code_block", "heading_open"))
+    assert first.type == "fence" and first.info.strip() == "sh", heading
+    return first.content
 
 
 class DocumentTest(unittest.TestCase):
@@ -80,15 +83,19 @@ class DocumentTest(unittest.TestCase):
     def run_script(self, script: str) -> Any:
         """空の project で走らせ、書かれた package.json を返す。user の npm の設定と環境変数は渡さない。"""
         given = {"PATH": os.environ["PATH"], "HOME": str(self.home)}
+        given["npm_config_globalconfig"] = os.devnull
         subprocess.run([*SHELL, script], cwd=self.project, env=given, check=True)
         return json.loads((self.project / "package.json").read_text(encoding="utf-8"))
 
     def test_start(self) -> None:
-        # template と依存は network から入れるので、その 2 つの行の間だけを走らせる。true は、前の行の「&&」を受ける。
-        _, _, rest = block("始める").partition(" gh:kosako/engineering-catalog . &&\n")
+        # template と依存は network から入れるので、頭の代入と、その 2 つの行の間だけを走らせる。
+        before, _, rest = block("始める").partition(" gh:kosako/engineering-catalog . &&\n")
         script, install, _ = rest.partition("\nnpm install ")
         self.assertTrue(install)
-        written = self.run_script(f"name=demo-app\n{script}\ntrue")
+        assignment = before.partition(" && ")[0]
+        self.assertRegex(assignment, r"^\w+=demo-app$")
+        # true は、前の行の終わりの「&&」を受ける。
+        written = self.run_script(f"{assignment}\n{script}\ntrue")
         del self.expected["devDependencies"]
         self.assertEqual(written, self.expected | {"name": "demo-app"})
         names = {str(p.relative_to(self.project)) for p in self.project.rglob("*") if p.is_file()}
