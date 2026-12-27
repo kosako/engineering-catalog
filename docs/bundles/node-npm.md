@@ -120,9 +120,7 @@ uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.1 --defaults --data
 sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .github/workflows/engineering-catalog.yml
 ```
 
-この文書の「`ci.yml`」は、以降この file に読み替える。同じ名前の file が既にあれば、何も書かずに止まる。その時は、使っていない名前に替える。
-
-自分の workflow がある repo では、最後に [2 つの重なり](README.md#今ある-ci-の隣に置くとき)を見る。
+置いた後と、何も書かずに止まったときにすることは、[今ある CI の隣に置くとき](README.md#今ある-ci-の隣に置くとき) にある。
 
 ### 3. script と Node の版を書く
 
@@ -253,18 +251,7 @@ file の全体を黙らせる `// @ts-nocheck` が記録なしに増えていな
 
 ## 更新する
 
-部品の pin は Dependabot が PR で上げる。`ci.yml` は product の file なので、template の更新では変わらない。
-
-1. Dependabot が出した、部品の pin を上げる PR を merge する。先に release の説明の頭を読み、新しく落ちる場合があれば直す。
-2. 別の branch で、`dependabot.yml` を同じ版に上げる。作業中の変更が無い状態で走らせる。
-   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。[記録の file を分けた repo](README.md#別の-template-を使っている-repo) では、`--answers-file` も付ける。
-
-   ```sh
-   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.1 &&
-   git status --short
-   ```
-
-3. `UU` の file があれば競合している。Copier は競合しても exit 0 で終わるので、必ず見る。直して PR にする。
+[組み合わせの README の「更新する」](README.md#更新する) のとおりにする。template の更新で上がるのは `dependabot.yml` である。
 
 Node の版は Dependabot が上げない。`devEngines.runtime` と `@types/node` の major を、同じ PR で手で上げる。
 Oxlint の型を使う規則は、[patch や minor の更新でも変わりうる](https://oxc.rs/docs/guide/usage/linter/versioning)。指摘が増えたら、更新の PR の中で直す。

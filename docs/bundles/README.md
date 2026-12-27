@@ -49,6 +49,9 @@ python-uv の入力 `pytest-args` は、この約束より前に公開した例�
 ## 今ある CI の隣に置くとき
 
 template の workflow は新しい file として足し、自分の workflow は書き換えない。自分の job が動く条件、待つ順番、必須の check は、そのまま残る。
+置く command は、組み合わせの文書にある。文書の「`ci.yml`」は、以降、置いた file に読み替える。同じ名前の file が既にあれば、command は何も書かずに止まる。
+その時は、使っていない名前に替える。
+
 見るのは、次の 2 つの重なりだけである。
 
 - `concurrency` の `group`。template は、workflow の `name:` と PR の番号で作る。自分の workflow の group が同じ値になりうるなら、足した方の
@@ -60,6 +63,23 @@ template の workflow は新しい file として足し、自分の workflow は
 
 部品と重なる自分の job は、残しても時間が余計にかかるだけである。消すのは別の PR にし、それを待つ job、file を呼ぶ workflow、必須の check を先に見る。
 自分の workflow が [ci.hardened-workflow](../requirements/ci.hardened-workflow.md) を満たすかも、そこで見る。
+
+## 更新する
+
+部品の pin は Dependabot が PR で上げる。`ci.yml` は product の file なので、template の更新では変わらない。
+
+1. Dependabot が出した、部品の pin を上げる PR を merge する。先に release の説明の頭を読み、新しく落ちる場合があれば直す。
+2. 別の branch で、template が置いたほかの file を同じ版に上げる。作業中の変更が無い状態で走らせる。
+   `--vcs-ref` は、1 で merge した pin の行の終わりにある版にする。その版の tag でこの文書を読めば、下のままでよい。[記録の file を分けた repo](#別の-template-を使っている-repo) では、`--answers-file` も付ける。
+
+   ```sh
+   uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.4.1 &&
+   git status --short
+   ```
+
+3. `UU` の file があれば競合している。Copier は競合しても exit 0 で終わるので、必ず見る。直して PR にする。
+
+続けて、組み合わせの文書の「更新する」にある、その stack だけのことを行う。
 
 ## stack がまだ無いとき
 
