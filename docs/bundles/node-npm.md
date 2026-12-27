@@ -120,7 +120,9 @@ uvx --from copier==9.19.1 copier copy --quiet --vcs-ref v0.4.1 --defaults --data
 sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .github/workflows/engineering-catalog.yml
 ```
 
-置いた後と、何も書かずに止まったときにすることは、[今ある CI の隣に置くとき](README.md#今ある-ci-の隣に置くとき) にある。
+置いた後の読み替えと、何も書かずに止まったときにすることは、[今ある CI の隣に置くとき](README.md#今ある-ci-の隣に置くとき) にある。
+
+自分の workflow がある repo では、手順 1 で `ci.yml` が置かれたときも、最後に同じ節の 2 つの重なりを見る。
 
 ### 3. script と Node の版を書く
 
