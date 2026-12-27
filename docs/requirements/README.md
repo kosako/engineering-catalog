@@ -99,7 +99,7 @@ exceptions:
 - file は product の PR が作り、CI で検査を止める変更と同じ PR で書く。戻したら、その項目を消す。
 - 記録した条件は、合格に数えない。当てはまらない条件は、外したことにならないので書かない。
 - 例外が無く、ほかの記録が残るときは、`exceptions: []` と書く。key の無い file を、読む道具が誤りとして扱うためである。
-  `schema_version` と `exceptions` しか残らないときは、file を消す。
+  例外もほかの記録も無くなり、`schema_version` と空の `exceptions` だけになるなら、file を消す。
 - 使う部品と、道具の版は書かない。`ci.yml` と lock が正本になる。
 
 ## 基準を後から当てるとき
