@@ -131,8 +131,8 @@ sed 's/^name: CI$/name: engineering-catalog/' "$d/.github/workflows/ci.yml" > .g
 
 ```sh
 npm pkg set 'scripts.lint=oxlint' 'scripts.format:check=prettier --check .' 'scripts.typecheck=tsc --noEmit' &&
-npm pkg set 'scripts.test:ci=node --test --test-reporter=junit --test-reporter-destination="$JUNIT_FILE" "test/**/*.test.ts"' &&
-npm pkg set 'devEngines.runtime.name=node' 'devEngines.runtime.version=>=24 <25'
+npm pkg set 'scripts.test:ci=node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination="$JUNIT_FILE" "test/**/*.test.ts"' &&
+npm pkg set 'devEngines.runtime.name=node' 'devEngines.runtime.version=>=26 <27'
 ```
 
 `tsconfig.json` は今あるものを使い、`include`、`strict`、`noEmit` だけを見る。無ければ「始める」のものを置く。

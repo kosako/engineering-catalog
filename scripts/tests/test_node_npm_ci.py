@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -14,10 +16,11 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from component import ROOT, WORKERS, render, run_component
+from component import ROOT, SHELL, WORKERS, render, run_component
 
 ACTION = ROOT / "actions/node-npm-ci"
 FIXTURE = ROOT / "tests/fixtures/node-npm"
+DOCUMENT = ROOT / "docs/bundles/node-npm.md"
 
 TEST = "test/sample.test.ts"
 UNUSED = {"src/unused.ts": "const unused = 1;\n\nexport {};\n"}
@@ -49,6 +52,50 @@ def scripts(**changes: str | None) -> dict[str, str]:
     before = json.loads((FIXTURE / "package.json").read_text(encoding="utf-8"))["scripts"]
     after = before | {name.replace("_", ":"): text for name, text in changes.items()}
     return package(scripts={name: text for name, text in after.items() if text is not None})
+
+
+def block(heading: str) -> str:
+    """文書の、見出しの下にある最初の sh の block。"""
+    text = DOCUMENT.read_text(encoding="utf-8")
+    found = re.search(rf"^#+ {re.escape(heading)}$.*?^```sh\n(.*?)^```$", text, re.M | re.S)
+    assert found, heading
+    return found[1]
+
+
+class DocumentTest(unittest.TestCase):
+    """文書の command が書く設定は、CI が通している見本と同じ。"""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.project = Path(directory.name)
+        self.expected = json.loads((FIXTURE / "package.json").read_text(encoding="utf-8"))
+
+    def run_script(self, script: str) -> Any:
+        """空の project で走らせ、書かれた package.json を返す。"""
+        subprocess.run([*SHELL, script], cwd=self.project, check=True)
+        return json.loads((self.project / "package.json").read_text(encoding="utf-8"))
+
+    def test_start(self) -> None:
+        # template と依存は network から入れるので、その 2 つの行の間だけを走らせる。true は、前の行の「&&」を受ける。
+        _, _, rest = block("始める").partition(" gh:kosako/engineering-catalog . &&\n")
+        script, install, _ = rest.partition("\nnpm install ")
+        self.assertTrue(install)
+        written = self.run_script(f"name=demo-app\n{script}\ntrue")
+        del self.expected["devDependencies"]
+        self.assertEqual(written, self.expected | {"name": "demo-app"})
+        names = {str(p.relative_to(self.project)) for p in self.project.rglob("*") if p.is_file()}
+        self.assertLessEqual({"tsconfig.json", ".oxlintrc.json", ".npmrc"}, names)
+        for name in names - {"package.json"}:
+            with self.subTest(name=name):
+                self.assertEqual((self.project / name).read_bytes(), (FIXTURE / name).read_bytes())
+
+    def test_adopt(self) -> None:
+        (self.project / "package.json").write_text("{}\n", encoding="utf-8")
+        written = self.run_script(block("3. script と Node の版を書く"))
+        self.assertEqual(set(written["scripts"]), {"lint", "format:check", "typecheck", "test:ci"})
+        self.assertLessEqual(written["scripts"].items(), self.expected["scripts"].items())
+        self.assertEqual(written["devEngines"], self.expected["devEngines"])
 
 
 class ComponentTest(unittest.TestCase):
