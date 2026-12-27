@@ -559,6 +559,11 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(found, [(TECHNOLOGIES, n, "値") for n in (5, 6)])
         found = self.swap(TECHNOLOGIES, "## 表", "## 一覧")
         self.assertEqual(found, [(TECHNOLOGIES, 1, "値")])
+        # 別の項目の下の list は、「今の状態」の値ではない。
+        other = GOOD[requirements] + "- 確認の種別\n  - 済んだ: 読んで見る。\n"
+        changed = GOOD[REQUIREMENT].replace("| 2 | 部品 | 部品が満たす |", "| 2 | 部品 | 済んだ |")
+        found = self.run_with({requirements: other, REQUIREMENT: changed})
+        self.assertEqual(found, [(REQUIREMENT, 15, "値")])
         # 値の表にも空の行があると、空の欄が「ある値」に見える。
         empty = GOOD[TECHNOLOGIES].replace("選択可", "")
         self.assertEqual(self.run_with({TECHNOLOGIES: empty}), [(TECHNOLOGIES, 5, "値")])
@@ -572,11 +577,16 @@ class CheckTest(unittest.TestCase):
             ("次の 1 問", "次の 2 問", 10),
             ("A1 は設定", "A1 と B1 は設定", 10),
             ("A の 1 問と、", "", 1),
+            ("次の 1 問では", "次の 1問では", 1),
         ):
             with self.subTest(old=old, new=new):
                 self.assertEqual(set(self.swap(ENTRY, old, new)), {(ENTRY, line, "問いの数")})
         # 性質の書き忘れと、A の問いが減ったことは、数が合っていても見つける。
-        for old, new in (("| B1 `data` |", "| B1 |"), ("| A1 |", "| J1 |")):
+        for old, new in (
+            ("| B1 `data` |", "| B1 |"),
+            ("| A1 |", "| J1 |"),
+            ("| B1 `data` |", "| A2 `data` |"),
+        ):
             with self.subTest(old=old, new=new):
                 found = [x for x in self.swap(ENTRY, old, new) if x[2] == "問いの数"]
                 self.assertIn((ENTRY, 10, "問いの数"), found)
@@ -587,6 +597,13 @@ class CheckTest(unittest.TestCase):
         )
         found = self.run_with({"docs/requirements/README.md": added})
         self.assertEqual(found, [(ENTRY, 10, "問いの数")])
+
+    def test_table_rows_are_read_as_written(self) -> None:
+        # Markdown は、字下げした行も、頭の「|」の無い行も、表の行として出す。
+        for row in (" | `python` | なし | 第一候補 |", "`python` | なし | 第一候補"):
+            with self.subTest(row=row):
+                found = self.swap(TECHNOLOGIES, "| `python` | なし | 第一候補 |", row)
+                self.assertEqual(found, [(TECHNOLOGIES, 6, "表")])
 
     # 網羅
 
@@ -713,7 +730,7 @@ class CheckTest(unittest.TestCase):
 
     def test_length_of_a_directory(self) -> None:
         limit = check_docs.LIMITS["docs/bundles/"]
-        found = self.run_with({SHARED: GOOD[SHARED] + "x\n" * limit})
+        found = self.run_with({SHARED: GOOD[SHARED] + "\n" + "x\n" * limit})
         self.assertEqual([(p, c) for p, _, c in found], [(SHARED, "長さ")])
 
 

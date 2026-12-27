@@ -202,6 +202,8 @@ class Page:
             for item, _, text in zip(tokens, tokens[1:], tokens[2:], strict=False)
             if item.type == "list_item_open" and item.level == 1 and item.info and item.map
         ]
+        # 表の行。
+        self.rows = [t.map[0] + 1 for t in tokens if t.type == "tr_open" and t.map]
         # 画面に出る link の先、図の先、link の外の文。どれも行の番号を持つ。
         self.links: Lines = []
         self.images: Lines = []
@@ -470,8 +472,12 @@ def check_names(docs: Docs) -> Found:
 
 def check_values(docs: Docs) -> Found:
     """決まった値で書く欄に、持ち主の節にある値だけを書く。空の欄も落とす。"""
-    listed = (re.match(r"  - (\S+): ", line) for _, line in docs.section(REQUIREMENTS, "書き方"))
-    states = {m[1] for m in listed if m}
+    states, inside = set(), False
+    for _, line in docs.section(REQUIREMENTS, "書き方"):
+        # 値は、「今の状態」のことを書いた項目の、すぐ下の list にある。
+        inside = "「今の状態」" in line if line.startswith("- ") else inside
+        if inside and (m := re.match(r"  - (\S+): ", line)):
+            states.add(m[1])
     for i, f in docs.requirements.items():
         # 「今の状態」の列を持つのは、組み合わせが満たす、この 2 種類だけ。
         for n, row in rows(docs.section(f, "確かめ方")) if STATED.match(i) else ():
@@ -493,24 +499,28 @@ def check_values(docs: Docs) -> Found:
 def check_counts(docs: Docs) -> Found:
     """問いの数が、「問い」の節の文に書いた数と合う。product は、文の数を頼りに答えるためである。"""
     lines = docs.section(ENTRY, "問い")
-    written = [(n, m) for n, line in lines if (m := EACH.search(line))]
-    if len(written) != 1:
-        yield ENTRY, 1, "「A の 9 問と、当たる性質の 2 問ずつ」の形の文が 1 つでない。1 つだけ書く"
+    each = [(n, m) for n, line in lines if (m := EACH.search(line))]
+    listed = [(n, m) for n, line in lines if (m := LISTED.search(line))]
+    for form, read in (("A の 9 問と、当たる性質の 2 問ずつ", each), ("次の 7 問では", listed)):
+        if len(read) != 1:
+            yield ENTRY, 1, f"「{form}」の形の文が 1 つでない。この形で、1 つだけ書く"
     found: Counter[str] = Counter()
     for (n, row), i in zip(docs.questions, docs.asked, strict=True):
         marked = re.search(r"`([a-z]+)`", row["番号"])
+        common = i.startswith("A")
         # 番号の形でない行は、検査「番号」が落とす。
-        if i and not marked and not i.startswith("A"):
-            yield ENTRY, n, f"問い {i} に性質が無い。性質を書くか、番号を A で始める"
-        found[marked[1] if marked else ""] += bool(marked) or i.startswith("A")
-    for n, m in written:
+        if i and common == bool(marked):
+            yield ENTRY, n, f"問い {i} の性質を直す。A の問いには書かず、ほかの問いには書く"
+        found[""] += common
+        if marked:
+            found[marked[1]] += 1
+    for n, m in each:
         for name in ["", *sorted(docs.properties)]:
             if found[name] != int(m[2] if name else m[1]):
                 what = f"性質 {name} の問い" if name else "A の問い"
                 yield ENTRY, n, f"{what}が表に {found[name]} 個ある。文の数か表を直す"
-    for n, line in lines:
-        m = LISTED.search(line)
-        if m and (count := len(docs.question_numbers(line))) != int(m[1]):
+    for n, m in listed:
+        if (count := len(docs.question_numbers(m.string))) != int(m[1]):
             yield ENTRY, n, f"「{m[0]}」の行に、問いの番号が {count} 個ある。文の数か番号を直す"
 
 
@@ -596,6 +606,14 @@ def check_shape(docs: Docs) -> Found:
                 yield f, start, "確認の種別が無い。下に「- test: 」など 4 つのどれかを書く"
 
 
+def check_tables(docs: Docs) -> Found:
+    """表の行が、行の頭の「|」で始まる。rows は、そうでない行を読まない。"""
+    for f, page in docs.pages.items():
+        for n in page.rows:
+            if not page.lines[n - 1][1].startswith("|"):
+                yield f, n, "表の行が、行の頭の「|」で始まらない。頭の空白を消し、「|」を書く"
+
+
 def check_length(docs: Docs) -> Found:
     """文書ごとの行数の上限を超えない。"""
     for f, text in docs.markdown.items():
@@ -618,6 +636,7 @@ CHECKS = {
     "一覧": check_index,
     "引かれない文書": check_asked,
     "形": check_shape,
+    "表": check_tables,
     "長さ": check_length,
 }
 
