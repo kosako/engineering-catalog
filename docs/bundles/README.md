@@ -64,8 +64,9 @@ template の workflow は新しい file として足し、自分の workflow は
 ## stack がまだ無いとき
 
 Go や Swift のように言語が違うとき、pnpm や Poetry のように依存を入れる道具だけが違うとき、repo の形が組み合わせの「当てはまる repo」に合わないときは、次の 4 つから始める。
+要求は、どれも先に「当てはまる repo」を見て、合うものだけを当てる。
 
-1. stack に依らない要求 (`ci.hardened-workflow`、`deps.update-automation`) は、各要求の「当てはまる repo」に合えば、そのまま当てる。
+1. stack に依らない要求 (`ci.hardened-workflow`、`deps.update-automation`) は、そのまま当てる。
 2. `quality.` と `testing.` の要求は、上の約束の 2 から 5 に合わせて自分の `ci.yml` に書く。job の名前は `test`、結果は JUnit XML にする。
 3. 満たせない条件は、[外すときの記録の置き場](../requirements/README.md#外すときの記録の置き場) に従って残す。守りの条件は repo に書かない。
 4. product の `AGENTS.md` を、下の例の形で書く。
