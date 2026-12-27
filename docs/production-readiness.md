@@ -100,7 +100,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | 向きに反する import が増えた、同じ所を続けて直した | `design.boundaries` の[向き](guidelines/design.boundaries.md#向き)、`testing.writing-tests` の[今ある code を変える前](guidelines/testing.writing-tests.md#今ある-code-を変える前) |
 | 外との約束を壊す変更をする、機能か service をやめる | `design.boundaries` の[外との約束](guidelines/design.boundaries.md#外との約束)と[替える、やめる](guidelines/design.boundaries.md#替えるやめる) |
 | 「まだ決めないこと」のきっかけが来た | `design.boundaries` の[決めたことと決めていないこと](guidelines/design.boundaries.md#決めたことと決めていないこと) |
-| Flaky な test が出た、CI が待てないほど遅い | `testing.writing-tests` の[Flaky な test と、測るもの](guidelines/testing.writing-tests.md#flaky-な-test-と測るもの) |
+| Flaky な test が出た、CI が待てないほど遅い | `testing.writing-tests` の[Flaky な test と、測るもの](guidelines/testing.writing-tests.md#flaky-な-test-と測るもの)。遅いときは[どの test をどれだけ書くか](guidelines/testing.writing-tests.md#どの-test-をどれだけ書くか)も |
 | agent が同じ間違いを 2 回した | 組み合わせの README の [product の AGENTS.md](bundles/README.md#product-の-agentsmd) |
 
 ## product の 1 枚の形
