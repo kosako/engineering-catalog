@@ -250,12 +250,13 @@ def rows(lines: Lines) -> Iterator[tuple[int, dict[str, str]]]:
             continue
         cells = [
             re.sub(r"^`([^`]*)`$", r"\1", c.strip())
-            for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))
+            for c in re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|"))
         ]
         if not header:
             header = cells
         elif not re.fullmatch(r"[|: ]*-[|:\- ]*", line):
-            yield n, dict(zip(header, cells, strict=False))
+            # 列の足りない行は、Markdown と同じに、空の欄で埋める。
+            yield n, dict(zip(header, cells + [""] * len(header), strict=False))
 
 
 class Docs:

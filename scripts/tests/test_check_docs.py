@@ -595,8 +595,15 @@ class CheckTest(unittest.TestCase):
         ):
             with self.subTest(old=old, new=new):
                 self.assertEqual(set(self.swap(ENTRY, old, new)), {(ENTRY, line, "問いの数")})
-        found = self.swap(ENTRY, "| B1 | | 手元", "| A1 | | 手元")
-        self.assertEqual(found, [(ENTRY, n, "問いの数") for n in (14, 15)])
+        # 列の足りない行も、末尾の欄が空の行も、番号は見る。
+        for new, lines in (
+            ("| A1 | | 手元に残す |", (14, 15)),
+            ("| A1 |||", (14, 15)),
+            ("| J1 |", (15,)),
+        ):
+            with self.subTest(new=new):
+                found = self.swap(ENTRY, "| B1 | | 手元に残す |", new)
+                self.assertEqual(found, [(ENTRY, n, "問いの数") for n in lines])
         # 性質の書き忘れと、A の問いが減ったことは、数が合っていても見つける。
         for old, new in (
             ("| B1 `data` |", "| B1 |"),
