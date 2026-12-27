@@ -207,11 +207,12 @@ class MainTest(unittest.TestCase):
         for ref, version in (
             (sha, sha),
             ("v0.4.1", "v0.4.1"),
-            ("fix/1-name", "fix/1-name"),
+            ("_fix/1-name", "_fix/1-name"),
             ("", "main"),  # 手元の path で呼ぶと、版が無い
             ("${{ github.action_ref }}", "main"),
             ("v0.4.1\n::error::x", "main"),
             ("v0.4.1\n", "main"),
+            ("v0.4.1+build.2", "main"),
         ):
             with self.subTest(ref=ref):
                 url = f"https://github.com/kosako/engineering-catalog/blob/{version}/{check_mypy_config.DOCUMENT}"

@@ -51,7 +51,7 @@ BOOLEANS = {
 DOCUMENT = "docs/bundles/python-uv.md"
 # 部品を呼んだ版 (commit の SHA、tag、branch)。action.yml が渡す。
 REF_VARIABLE = "COMPONENT_REF"
-REF = re.compile(r"[0-9A-Za-z][0-9A-Za-z._/-]*")
+REF = re.compile(r"[0-9A-Za-z._/-]+")
 
 
 def _flag(mypy: dict[str, object], name: str) -> bool | None:
@@ -165,7 +165,10 @@ def check(root: Path) -> list[tuple[str, str]]:
 
 
 def guide(ref: str) -> str:
-    """直し方の案内。呼ぶ側が使っている版の文書を指す。版が分からないか、link にできない値なら、main の文書を指す。"""
+    """直し方の案内。呼ぶ側が使っている版の文書を指す。
+
+    版が空か、英数字と . _ / - のほかの字を含むなら、main の文書を指す。
+    """
     version = ref if REF.fullmatch(ref) else "main"
     return (
         f"始め方は engineering-catalog の {DOCUMENT} の「型の検査を始める」に、すぐに直せないときの見送り方は"
