@@ -108,6 +108,12 @@ CONDITIONS = re.compile(
     r"(?: list_item_open1\.[1-9]\d*(?: paragraph_open2 plain3)+)+"
     r"(?: paragraph_open0 plain1)*"
 )
+# 「今の状態」の列を持つ要求と、書いてよい値。意味は、要求の README の「書き方」にある。
+STATED = re.compile(r"(?:quality|testing)\.")
+STATES = ("部品が満たす", "組み合わせによる")
+# 問いの数を書いた文。
+EACH = re.compile(r"A の (\d+) 問と、当たる性質の (\d+) 問ずつ")
+LISTED = re.compile(r"次の (\d+) 問では")
 KIND = re.compile(r"\s+- (?:機械|test|記録|review): \S")
 
 SUFFIXES = "md|ya?ml|json|toml|py|ts|js|db|xml"
@@ -197,6 +203,9 @@ class Page:
             for item, _, text in zip(tokens, tokens[1:], tokens[2:], strict=False)
             if item.type == "list_item_open" and item.level == 1 and item.info and item.map
         ]
+        # 表の行。列の名前の行と、区切りの行も含める。
+        tables = [t.map for t in tokens if t.type == "table_open" and t.map]
+        self.rows = [n for start, end in tables for n in range(start + 1, end + 1)]
         # 画面に出る link の先、図の先、link の外の文。どれも行の番号を持つ。
         self.links: Lines = []
         self.images: Lines = []
@@ -268,6 +277,8 @@ class Docs:
             re.fullmatch(r"([A-Z][0-9])(?: `[a-z]+`)?", r["番号"]) for _, r in self.questions
         )
         self.asked = [m[1] if m else "" for m in numbers]
+        table = rows(self.section(REQUIREMENTS, "product の性質"))
+        self.properties = {name for _, row in table if (name := row.get("ID"))}
         self.kinds = "|".join(sorted({i.split(".")[0] for i in self.ids})) or "(?!)"
         # 「<要求の ID> の 1、2」か「条件 1 から 4」。後ろに数え方の字が付く数は、番号でない。
         ids = "|".join(map(re.escape, self.requirements)) or "(?!)"
@@ -435,7 +446,6 @@ def check_names(docs: Docs) -> Found:
     """ID、条件の番号、問いの番号、考え方の番号、性質、役割が、持ち主の文書にある。"""
     headings = docs.pages[PRINCIPLES].headings if PRINCIPLES in docs.pages else []
     principles = {m[0] for _, _, title in headings if (m := re.match(r"DP-[0-9]+(?!\S)", title))}
-    properties = {r.get("ID") for _, r in rows(docs.section(REQUIREMENTS, "product の性質"))}
     roles = {r.get("役割") for _, r in rows(docs.section(BOUNDARIES, "役割の表"))} | {"なし"}
     code_id = re.compile(rf"`((?:{docs.kinds})\.(?!(?:{SUFFIXES})`)[a-z][a-z-]*)`")
     for f, text in docs.markdown.items():
@@ -455,11 +465,73 @@ def check_names(docs: Docs) -> Found:
             for dp in set(PRINCIPLE.findall(line)) - principles - {"DP-n"}:
                 yield f, n, f"{dp} が {PRINCIPLES} に無い。今ある番号に、半角で直す"
             for name in {x for m in PROPERTY.finditer(line) for x in re.findall(r"`(\w+)`", m[0])}:
-                if name not in properties:
+                if name not in docs.properties:
                     yield f, n, f"性質 {name} が {REQUIREMENTS} の表に無い。今ある ID に直す"
     for n, row in rows(docs.prose(TECHNOLOGIES)):
         for role in set(row.get("役割", "なし").split("、")) - roles:
             yield TECHNOLOGIES, n, f"役割「{role}」が {BOUNDARIES} の表に無い。表の名前に直す"
+
+
+def check_values(docs: Docs) -> Found:
+    """決まった値で書く欄に、持ち主の節にある値だけを書く。空の欄も落とす。"""
+    written = [line.strip() for _, line in docs.section(REQUIREMENTS, "書き方")]
+    for state in STATES:
+        if not any(line.startswith(f"- {state}: ") for line in written):
+            yield (
+                REQUIREMENTS,
+                1,
+                f"「書き方」に、今の状態「{state}」の説明が無い。書くか STATES を直す",
+            )
+    for i, f in docs.requirements.items():
+        # 「今の状態」の列を持つのは、組み合わせが満たす、この 2 種類だけ。
+        for n, row in rows(docs.section(f, "確かめ方")) if STATED.match(i) else ():
+            if (value := row.get("今の状態", "")) not in STATES:
+                yield (
+                    f,
+                    n,
+                    f"今の状態「{value}」が、{REQUIREMENTS} の「書き方」に無い。ある値に直す",
+                )
+    # 意味の無い値は、ある値に数えない。
+    defined = rows(docs.section(TECHNOLOGIES, "推奨度"))
+    grades = {row["値"] for _, row in defined if row.get("値") and row.get("意味")}
+    table = list(rows(docs.section(TECHNOLOGIES, "表")))
+    if not table:
+        yield TECHNOLOGIES, 1, "節「表」に、技術の行が無い。見出しを「表」に戻す"
+    for n, row in table:
+        if (value := row.get("推奨度", "")) not in grades:
+            yield TECHNOLOGIES, n, f"推奨度「{value}」が「推奨度」の表に無い。ある値に直す"
+
+
+def check_counts(docs: Docs) -> Found:
+    """問いの数が、「問い」の節の文に書いた数と合う。product は、文の数を頼りに答えるためである。"""
+    lines = docs.section(ENTRY, "問い")
+    each = [(n, m) for n, line in lines for m in EACH.finditer(line)]
+    listed = [(n, m) for n, line in lines for m in LISTED.finditer(line)]
+    for form, read in (("A の 9 問と、当たる性質の 2 問ずつ", each), ("次の 7 問では", listed)):
+        if len(read) != 1:
+            yield ENTRY, 1, f"「{form}」の形の文が 1 つでない。この形で、1 つだけ書く"
+    found: Counter[str] = Counter()
+    for (n, row), i in zip(docs.questions, docs.asked, strict=True):
+        marked = re.search(r"`([a-z]+)`", row["番号"])
+        common = i.startswith("A")
+        # 番号の形でない行は、検査「番号」が落とす。
+        if i and common == bool(marked):
+            yield ENTRY, n, f"問い {i} の性質を直す。A の問いには書かず、ほかの問いには書く"
+        found[""] += common
+        if marked:
+            found[marked[1]] += 1
+    for n, m in each:
+        for name in ["", *sorted(docs.properties)]:
+            if found[name] != int(m[2] if name else m[1]):
+                what = f"性質 {name} の問い" if name else "A の問い"
+                yield ENTRY, n, f"{what}が表に {found[name]} 個ある。文の数か表を直す"
+    for n, m in listed:
+        # この行の番号は、どれも問いを指す。表に無い文字で始まる番号も見る。
+        numbers = set(QUESTION.findall(m.string))
+        for i in sorted(numbers.difference(docs.asked)):
+            yield ENTRY, n, f"「{m[0]}」の行の {i} が、問いの表に無い。今ある番号に直す"
+        if (count := len(numbers.intersection(docs.asked))) != int(m[1]):
+            yield ENTRY, n, f"「{m[0]}」の行に、表にある問いが {count} 個ある。文の数か番号を直す"
 
 
 def check_coverage(docs: Docs) -> Found:
@@ -544,6 +616,14 @@ def check_shape(docs: Docs) -> Found:
                 yield f, start, "確認の種別が無い。下に「- test: 」など 4 つのどれかを書く"
 
 
+def check_tables(docs: Docs) -> Found:
+    """表の行が、行の頭の「|」で始まる。rows は、そうでない行を読まない。"""
+    for f, page in docs.pages.items():
+        for n in page.rows:
+            if not page.lines[n - 1][1].startswith("|"):
+                yield f, n, "表の行が、行の頭の「|」で始まらない。頭の空白を消し、「|」を書く"
+
+
 def check_length(docs: Docs) -> Found:
     """文書ごとの行数の上限を超えない。"""
     for f, text in docs.markdown.items():
@@ -560,10 +640,13 @@ CHECKS = {
     "link": check_links,
     "番号": check_numbers,
     "名前": check_names,
+    "値": check_values,
+    "問いの数": check_counts,
     "網羅": check_coverage,
     "一覧": check_index,
     "引かれない文書": check_asked,
     "形": check_shape,
+    "表": check_tables,
     "長さ": check_length,
 }
 

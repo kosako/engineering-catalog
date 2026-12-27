@@ -37,6 +37,12 @@ GOOD = {
 | ID | はいになるとき |
 | --- | --- |
 | `data` | 持つ |
+
+## 書き方
+
+- 「今の状態」は、次のどちらかで書く。
+  - 部品が満たす: 既定で満たす。
+  - 組み合わせによる: 組み合わせの文書に書く。
 """,
     REQUIREMENT: """\
 # quality.lint-format
@@ -50,11 +56,11 @@ GOOD = {
 
 ## 確かめ方
 
-| 条件 | 確かめ方 |
-| --- | --- |
-| 1 | 部品 |
-| 2 | 部品 |
-| 4 | 条件 1 と同じ |
+| 条件 | 確かめ方 | 今の状態 |
+| --- | --- | --- |
+| 1 | 部品 | 部品が満たす |
+| 2 | 部品 | 部品が満たす |
+| 4 | 条件 1 と同じ | 組み合わせによる |
 """,
     GUIDE: """\
 # design.boundaries
@@ -77,11 +83,18 @@ GOOD = {
 """,
     TECHNOLOGIES: """\
 # 技術
+## 表
+| ID | 役割 | 推奨度 |
+| --- | --- | --- |
+| `sqlite` | 記録の置き場 | 選択可 |
+| `python` | なし | 第一候補 |
 
-| ID | 役割 |
+## 推奨度
+
+| 値 | 意味 |
 | --- | --- |
-| `sqlite` | 記録の置き場 |
-| `python` | なし |
+| 第一候補 | まずこれを選ぶ |
+| 選択可 | 選んでよい |
 """,
     SHARED: """\
 # 組み合わせ
@@ -122,6 +135,8 @@ GOOD = {
 | --- | --- |
 | A1 | `quality.lint-format` |
 | B1 `data` | [design.boundaries](guidelines/design.boundaries.md) |
+
+A の 1 問と、当たる性質の 1 問ずつに答える。次の 1 問では、並べて書く。A1 は設定を並べる。
 
 ## 出した後のきっかけ
 """,
@@ -425,18 +440,22 @@ class CheckTest(unittest.TestCase):
                 self.assertLessEqual({"名前", "網羅"}, found)
 
     def test_question_numbers(self) -> None:
+        def swap(old: str, new: str) -> list[tuple[str, int, str]]:
+            """問いを足すと、文に書いた数とも合わなくなる。それは別の test で見る。"""
+            return [found for found in self.swap(ENTRY, old, new) if found[2] != "問いの数"]
+
         row = "| A1 | `quality.lint-format` |\n"
-        self.assertEqual(self.swap(ENTRY, row, row * 2), [(ENTRY, 8, "番号")])
+        self.assertEqual(swap(row, row * 2), [(ENTRY, 8, "番号")])
         many = "".join(f"| {c}{n} | |\n" for c in "CDE" for n in range(1, 9))[: -len("| E8 | |\n")]
-        self.assertEqual(self.swap(ENTRY, row, row + many), [])
-        found = self.swap(ENTRY, row, row + many + "| F1 | |\n")
+        self.assertEqual(swap(row, row + many), [])
+        found = swap(row, row + many + "| F1 | |\n")
         self.assertEqual(found, [(ENTRY, 32, "番号")])
         # 番号の形でない行も、1 問に数える。
         for bad in ("", "J100", "C1、C2", "C", "A１"):
             with self.subTest(bad=bad):
-                found = self.swap(ENTRY, row, row + many + f"| {bad} | |\n")
+                found = swap(row, row + many + f"| {bad} | |\n")
                 self.assertLessEqual({(31, "番号"), (32, "番号")}, {(n, c) for _, n, c in found})
-                self.assertIn((ENTRY, 8, "番号"), self.swap(ENTRY, row, row + f"| {bad} | |\n"))
+                self.assertIn((ENTRY, 8, "番号"), swap(row, row + f"| {bad} | |\n"))
 
     def test_section_without_items(self) -> None:
         self.assertEqual(
@@ -516,6 +535,87 @@ class CheckTest(unittest.TestCase):
             self.swap(TECHNOLOGIES, "| 記録の置き場 |", "| 置き場 |"), [(TECHNOLOGIES, 5, "名前")]
         )
 
+    # 値、問いの数
+
+    def test_fixed_values(self) -> None:
+        for old, new in (
+            ("| 2 | 部品 | 部品が満たす |", "| 2 | 部品 | 満たす |"),
+            ("| 2 | 部品 | 部品が満たす |", "| 2 | 部品 | |"),
+            ("| 2 | 部品 | 部品が満たす |", "| 2 | 部品 |"),
+        ):
+            with self.subTest(new=new):
+                self.assertEqual(self.swap(REQUIREMENT, old, new), [(REQUIREMENT, 15, "値")])
+        for old, new in (("| 選択可 |\n| `p", "| 可 |\n| `p"), ("| 選択可 |\n| `p", "| |\n| `p")):
+            with self.subTest(new=new):
+                self.assertEqual(self.swap(TECHNOLOGIES, old, new), [(TECHNOLOGIES, 5, "値")])
+
+    def test_fixed_values_need_their_owner(self) -> None:
+        requirements = "docs/requirements/README.md"
+        found = self.swap(requirements, "## 書き方", "## 形")
+        self.assertEqual(found, [(requirements, 1, "値")] * 2)
+        for old, new in (
+            ("| 値 | 意味 |", "| 名 | 意味 |"),
+            ("| 値 | 意味 |", "| 値 | 説明 |"),
+            ("## 推奨度", "## 勧め方"),
+        ):
+            with self.subTest(new=new):
+                found = self.swap(TECHNOLOGIES, old, new)
+                self.assertEqual(found, [(TECHNOLOGIES, n, "値") for n in (5, 6)])
+        found = self.swap(TECHNOLOGIES, "## 表", "## 一覧")
+        self.assertEqual(found, [(TECHNOLOGIES, 1, "値")])
+        # 別の項目の下の list は、「今の状態」の値ではない。
+        other = GOOD[requirements] + "- 確認の種別\n  - 済んだ: 読んで見る。\n"
+        changed = GOOD[REQUIREMENT].replace("| 2 | 部品 | 部品が満たす |", "| 2 | 部品 | 済んだ |")
+        found = self.run_with({requirements: other, REQUIREMENT: changed})
+        self.assertEqual(found, [(REQUIREMENT, 15, "値")])
+        # 値の表にも空の行があると、空の欄が「ある値」に見える。
+        empty = GOOD[TECHNOLOGIES].replace("選択可", "")
+        self.assertEqual(self.run_with({TECHNOLOGIES: empty}), [(TECHNOLOGIES, 5, "値")])
+
+    def test_question_counts(self) -> None:
+        second = "| B2 `data` | |\n\nA の"
+        for old, new, line in (
+            ("\nA の", second, 11),
+            ("A の 1 問", "A の 2 問", 10),
+            ("性質の 1 問", "性質の 2 問", 10),
+            ("次の 1 問", "次の 2 問", 10),
+            ("A1 は設定", "A1 と B1 は設定", 10),
+            ("A1 は設定", "A1 と J1 は設定", 10),
+            ("A1 は設定", "J1 は設定", 10),
+            ("A の 1 問と、", "", 1),
+            ("次の 1 問では", "次の 1問では", 1),
+            ("並べて書く。", "並べて書く。次の 1 問では、A1 を見る。", 1),
+        ):
+            with self.subTest(old=old, new=new):
+                self.assertEqual(set(self.swap(ENTRY, old, new)), {(ENTRY, line, "問いの数")})
+        # 性質の書き忘れと、A の問いが減ったことは、数が合っていても見つける。
+        for old, new in (
+            ("| B1 `data` |", "| B1 |"),
+            ("| A1 |", "| J1 |"),
+            ("| B1 `data` |", "| A2 `data` |"),
+        ):
+            with self.subTest(old=old, new=new):
+                found = [x for x in self.swap(ENTRY, old, new) if x[2] == "問いの数"]
+                self.assertIn((ENTRY, 10, "問いの数"), found)
+                self.assertTrue({n for _, n, _ in found} & {7, 8})
+        # 性質を足して、問いを足し忘れたとき。
+        added = GOOD["docs/requirements/README.md"].replace(
+            "| 持つ |\n", "| 持つ |\n| `ui` | 使う |\n"
+        )
+        found = self.run_with({"docs/requirements/README.md": added})
+        self.assertEqual(found, [(ENTRY, 10, "問いの数")])
+
+    def test_table_rows_are_read_as_written(self) -> None:
+        # Markdown は、字下げした行も、頭の「|」の無い行も、表の行として出す。
+        row, line = "| `python` | なし | 第一候補 |", "| 推奨度 |\n| --- |"
+        for old, new, n in (
+            (row, " " + row, 6),
+            (row, row.strip("| "), 6),
+            (line, line.replace("\n", "\n "), 4),
+        ):
+            with self.subTest(new=new):
+                self.assertIn((TECHNOLOGIES, n, "表"), self.swap(TECHNOLOGIES, old, new))
+
     # 網羅
 
     def test_condition_missing_or_twice(self) -> None:
@@ -541,7 +641,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.add(INDEX, "`quality.lint-format` の 3 は外した"), [])
 
     def test_how_to_check_lists_every_condition(self) -> None:
-        for old, new in (("| 2 | 部品 |\n", ""), ("| 2 |", "| 1 |"), ("| 2 |", "| 9 |")):
+        for old, new in (
+            ("| 2 | 部品 | 部品が満たす |\n", ""),
+            ("| 2 |", "| 1 |"),
+            ("| 2 |", "| 9 |"),
+        ):
             with self.subTest(old=old, new=new):
                 self.assertEqual(self.swap(REQUIREMENT, old, new), [(REQUIREMENT, 1, "網羅")])
 
@@ -637,7 +741,7 @@ class CheckTest(unittest.TestCase):
 
     def test_length_of_a_directory(self) -> None:
         limit = check_docs.LIMITS["docs/bundles/"]
-        found = self.run_with({SHARED: GOOD[SHARED] + "x\n" * limit})
+        found = self.run_with({SHARED: GOOD[SHARED] + "\n" + "x\n" * limit})
         self.assertEqual([(p, c) for p, _, c in found], [(SHARED, "長さ")])
 
 
