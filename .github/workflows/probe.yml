@@ -1,0 +1,33 @@
+name: probe
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalog
+          persist-credentials: false
+      - name: Place the fixture without the mypy settings
+        run: |
+          cp -R catalog/tests/fixtures/python-uv/. catalog/templates/python-uv/ruff-base.toml .
+          sed -i 's/^\[tool\.mypy\]/[tool.other]/' pyproject.toml
+          grep -n '^\[tool\.other\]' pyproject.toml
+      - name: Call by SHA
+        id: sha
+        continue-on-error: true
+        uses: kosako/engineering-catalog/actions/python-uv-ci@3445bd447872bdbb4aab3d4211215b031672b8f2
+      - name: Call by branch
+        id: branch
+        continue-on-error: true
+        uses: kosako/engineering-catalog/actions/python-uv-ci@probe/162-guide-link
+      - name: Call by path
+        id: path
+        continue-on-error: true
+        uses: ./catalog/actions/python-uv-ci
+      - name: Show the outcomes
+        run: echo "sha=${{ steps.sha.outcome }} branch=${{ steps.branch.outcome }} path=${{ steps.path.outcome }}"
