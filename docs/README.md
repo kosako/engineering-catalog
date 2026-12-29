@@ -12,7 +12,7 @@ engineering-catalog が扱う観点から、答えのある所を引く索引で
 
 | 観点 | 行き先 |
 | --- | --- |
-| 利用者、用途、寿命と保守体制 | `product.experience` の [1 枚に書く](guidelines/product.experience.md#1-枚に書く) (対応する環境と言語も)、[DP-5](principles.md#dp-5) |
+| 利用者、用途、寿命と保守体制 | `product.experience` の [1 枚に書く](guidelines/product.experience.md#1-枚に書く) (対応する環境と言語も)と[機能とデザインを見直す](guidelines/product.experience.md#機能とデザインを見直す)、[DP-5](principles.md#dp-5) |
 | 期待する振る舞いと受け入れ条件 | `product.experience` の[受け入れ条件](guidelines/product.experience.md#受け入れ条件) |
 | 品質特性の選択と優先順位 | `product.experience` の[優先順位と重さ](guidelines/product.experience.md#優先順位と重さ)、[DP-4](principles.md#dp-4) |
 | product の重さに合わせた水準 | `product.experience` の[優先順位と重さ](guidelines/product.experience.md#優先順位と重さ)、要求の README の [product の性質](requirements/README.md#product-の性質) |

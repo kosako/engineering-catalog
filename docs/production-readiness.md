@@ -64,7 +64,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 
 | 番号 | 問い | 根拠に見せるもの | 引く先 |
 | --- | --- | --- | --- |
-| A1 | 誰が何のために使い、止まると何が困り、やめるときに何を消して何を返すか | 記録: `docs/product.md` の「前提」の 5 行。分からない行は「まだ決めないこと」にある | [`product.experience`](guidelines/product.experience.md#1-枚に書く) |
+| A1 | 誰が何のために使い、止まると何が困り、やめるときに何を消して何を返すか | 記録: `docs/product.md` の「前提」の 5 行。使う人の行から、配り方と慣れが分かる。分からない行は「まだ決めないこと」にある | [`product.experience`](guidelines/product.experience.md#1-枚に書く) |
 | A2 | 変更は、lint、型、test、CI の守りを通ってから入るか | 機械: 直近の merge の head の commit で、merge の前に成功した CI の run と、必須の check の設定 (使えない repo では run だけ)。review: workflow と更新の設定が、各要求の「確かめ方」に合う。記録の file で見送った条件は「まだ」にする | 要求 [`quality.lint-format`](requirements/quality.lint-format.md)、[`quality.type-check`](requirements/quality.type-check.md)、[`testing.ci-test-evidence`](requirements/testing.ci-test-evidence.md)、[`ci.hardened-workflow`](requirements/ci.hardened-workflow.md)、[`deps.update-automation`](requirements/deps.update-automation.md)。test の書き方は [`testing.writing-tests`](guidelines/testing.writing-tests.md) |
 | A3 | 同じ commit から、別の machine で同じものを作れるか | 機械: lock と言語の版の file があり、CI が同じ command で通る | [組み合わせの約束](bundles/README.md#組み合わせの約束) |
 | A4 | 本番と同じ作り方、同じ条件で 1 回動かしたか | 記録: 動かした日、commit、起動の command、見た範囲と見ていない範囲。もう本番で毎日動いているなら、動いている版と、成功した日でよい。どちらも、作り方、起動の仕方、中で使う道具、DB の形のどれかを最後に変えた後のものにする | [`testing.real-conditions`](guidelines/testing.real-conditions.md#起動の環境) |
@@ -104,7 +104,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | C2、D1、D2 | | 答えの欄には「手元の記録」とだけ書き、日付も書かない |
 | E1、E2 | 仕事 | |
 | F1 | 外の相手 | |
-| G2 | 画面と消す操作 | 戻せない操作なら、対象と件数が出て、やめると何も変わらないことを見せる |
+| G2 | 画面と消す操作 | その場で確認する戻せない操作なら、対象と件数が出て、やめると何も変わらないことを見せる。先に決めた条件か場所で消すなら、代わりに、守る場所の物と、どちらにも当たらない物が消えないことを見せる |
 | I1 | LLM を呼ぶ経路 | |
 
 ### 守りの答え
@@ -117,7 +117,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | きっかけ | 開く所 |
 | --- | --- |
 | data が消えた、版を戻した、使う人が先に気づいた、同じ失敗が 2 回起きた | `ops.running` の[障害のとき](guidelines/ops.running.md#障害のとき) |
-| 自分以外が毎日使い始めた | `ops.running` の[目標と費用](guidelines/ops.running.md#目標と費用)、`product.experience` の[1 枚に書く](guidelines/product.experience.md#1-枚に書く) |
+| 自分以外が毎日使い始めた、使う人の層が変わった | `ops.running` の[目標と費用](guidelines/ops.running.md#目標と費用)、`product.experience` の[1 枚に書く](guidelines/product.experience.md#1-枚に書く)と[機能とデザインを見直す](guidelines/product.experience.md#機能とデザインを見直す) |
 | 性質が 1 つ増えた | 上の[問い](#問い)のうち、その性質の 2 問 |
 | 脆弱性の知らせが来た、鍵が漏れた | `security.product` の[漏れと脆弱性](guidelines/security.product.md#漏れと脆弱性) |
 | 外の service か model が終わる、替えたい | `design.boundaries` の[替える、やめる](guidelines/design.boundaries.md#替えるやめる)、`llm.product` の[版と評価](guidelines/llm.product.md#版と評価) |
@@ -136,7 +136,7 @@ product の repo に `docs/product.md` を作り、次をコピーして埋め�
 # <product の名前>
 
 ## 前提
-- 誰が、何のために使うか:
+- 誰が、何のために使うか。広く配るか決まった顧客か、慣れた人か初めての人か:
 - いつまで使い、誰が直すか。動かす環境と言語:
 - 止まってよい時間と、失ってよい data の量:
 - 品質の優先順位 (1 位から 3 位):
