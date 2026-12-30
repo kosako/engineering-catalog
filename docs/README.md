@@ -66,7 +66,7 @@ engineering-catalog が扱う観点から、答えのある所を引く索引で
 | 観点 | 行き先 |
 | --- | --- |
 | 版管理と変更の単位 | agent-tools ([境目](#agent-tools-との境目)) |
-| 環境と build の再現性 | 組み合わせの README の[組み合わせの約束](bundles/README.md#組み合わせの約束)、始め方は [python-uv](bundles/python-uv.md#始める)、[node-npm](bundles/node-npm.md#始める) |
+| 環境と build の再現性 | 組み合わせの README の[組み合わせの約束](bundles/README.md#組み合わせの約束)、始め方は [python-uv](bundles/python-uv.md#始める)、[node-npm](bundles/node-npm.md#始める)。container は `ops.running` の[出す、戻す](guidelines/ops.running.md#出す戻す) |
 | CI の pipeline | 要求 [`ci.hardened-workflow`](requirements/ci.hardened-workflow.md)、組み合わせの README の [stack に依らない満たし方](bundles/README.md#stack-に依らない満たし方) |
 | 依存の管理と更新 | 要求 [`deps.update-automation`](requirements/deps.update-automation.md) (更新)。選び方は [DP-2](principles.md#dp-2)、[DP-11](principles.md#dp-11)、足す前に見ることは `security.product` の [license と依存](guidelines/security.product.md#license-と依存) |
 | deploy、release と切り戻し | `ops.running` の[出す、戻す](guidelines/ops.running.md#出す戻す) (環境の分け方と infra の定義、配布と署名も)。検証用の環境は `testing.real-conditions` の[検証用の環境を作って確かめるとき](guidelines/testing.real-conditions.md#検証用の環境を作って確かめるとき) |
