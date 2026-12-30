@@ -40,11 +40,11 @@
 
 ## 出す、戻す
 
-出す物は、1 つの commit から決まった手順で作り、版の名前を付ける。置いた後は中身を直さず、直すときは新しい版を作る。
-作業中の checkout をそのまま本番として動かすと、書きかけの変更が本番に入る。(見た 1)
+出す物は、1 つの commit から決まった手順で作り、版の名前を付ける。置いた後は中身を直さず、直すときは新しい版を作る。作業中の checkout をそのまま本番として動かすと、書きかけの変更が本番に入る。(見た 1)
+container を作るなら、外から取る image を tag だけでなく digest (中身から決まる番号) で決め、中で使う言語の依存は lock のとおりに入れる。(見た 1) tag の指す中身は後から替わり、同じ commit から違う物ができるためである。
+digest で決めた image には、脆弱性の直しも自動では入らないので、更新の道具に見せ、PR で上げる。OS の package は、lock が無く、手で追うことになるので、版まで決めなくてよい。(判断)
 
-環境は手元と本番の 2 つから始める。増やすほど、同じに保つ手間が増えるためである。(判断) 検証用の環境は、使うときだけ作って消す。(見た 2) cloud の環境は code で定義し、
-変更の計画を読んでから、その計画どおりに当てる。(見た 2) 環境ごとの実際の値は repo の外に置く。(見た 4)
+環境は手元と本番の 2 つから始める。増やすほど、同じに保つ手間が増えるためである。(判断) 検証用の環境は、使うときだけ作って消す。(見た 2) cloud の環境は code で定義し、変更の計画を読んでから、その計画どおりに当てる。(見た 2) 環境ごとの実際の値は repo の外に置く。(見た 4)
 1 回に出す変更を小さくすると、悪くなったときに疑う範囲が狭い。戻す手順は、試していないと、使う日に手順の誤りで止まる時間が延びる。
 下の表にある 2 種類の版は、出した後で前の版に戻せない。(見た 2) release の説明にそう書き、先に進んで直す手順か、止めておく手順を、出す前に決める。
 
@@ -54,8 +54,7 @@
 | 利用者の machine に配った | 回収できない。直した版を出し、古い版に更新を知らせる仕組みを最初の版に入れる (判断) |
 
 途中で失敗した更新は、直した版も前の版も受け付けないことがある。(見た 1) 検証用の環境で 1 回わざと失敗させ、次の版を出せることを見る。
-出した後は、決めた時間、決めた値を見て、悪ければ戻す。一部の人に先に出して比べる方法は、比べるだけの利用があるときに使う。
-少なければ、出した人が先に 1 回使う。(判断) 出すことと見せることを分けたいときは flag を使い、足すときに消す Issue も作る。
+出した後は、決めた時間、決めた値を見て、悪ければ戻す。一部の人に先に出して比べる方法は、比べるだけの利用があるときに使う。少なければ、出した人が先に 1 回使う。(判断) 出すことと見せることを分けたいときは flag を使い、足すときに消す Issue も作る。
 
 配る物は、公開の前に、できた package を新しい環境に入れて動かす。公開した後に試すと、壊れた版が先に届く。(見た 1)
 どの commit から作ったかの署名付きの証明は、受け取る人が検査して初めて効くので、検査の command も配る。
@@ -157,6 +156,7 @@ file は、所有者だけが読める権限で作る。(見た 2) 残す日数�
 
 - [Twelve-Factor: Build, release, run](https://12factor.net/build-release-run): 版の名前を付け、出した後に直さないこと
 - [SRE: Release Engineering](https://sre.google/sre-book/release-engineering/): 動く物から版を答えること、小さく出すと原因を探しやすいこと
+- [Docker: Pin base image versions](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions): tag の中身が替わること、digest で決めると直しが自動で入らないこと
 - [SRE: Emergency Response](https://sre.google/sre-book/emergency-response/): 試していない戻し方が、止まる時間を延ばした例
 - [Ensuring rollback safety during deployments](https://builder.aws.com/content/3F04j2yRAAMBuPSPs50xwXZqg01/ensuring-rollback-safety-during-deployments): 形の変更が、戻せなくなる一番多い理由であること
 - [Automating safe, hands-off deployments](https://builder.aws.com/content/3ErTKQOTKc5NIw031UePBPxTQ6I/automating-safe-hands-off-deployments): 出した後に時間を置いて見ること
