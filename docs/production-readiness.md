@@ -81,7 +81,7 @@ product の設計を決める前か変える前と、本番に出す前に開く
 | D2 `network` | 守る物、入口、越えられたら困る境目を書いたか | 記録: 4 つの答え、守る物、入口とそこに届く人、境目、書いた日がある 1 枚 | [`security.product`](guidelines/security.product.md#脅威を-1-枚に書く) |
 | E1 `unattended` | 期限までに成功しなかったことを、その仕事が止まっても動く仕組みが知らせるか | 記録: 仕事をわざと止めるか、実際に止まって、知らせが届いた日 | [`ops.running`](guidelines/ops.running.md#気づく) |
 | E2 `unattended` | 二重に起動したときと、途中で止まった後に起こし直したときに、決めたとおりの結果になるか | test: 同じ仕事を 2 つ同時に起こすと、結果が 1 回分になる。process を途中で止めて起こし直すと、手元の結果は 1 回分になる。送ったか分からない操作は、送り直してよいと決めたものだけを送り直し、ほかは「分からない」が残って、送った回数が増えない | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
-| F1 `external` | 期限、回数、大きさ、費用に上限があるか | test: 応答しない相手と、大きすぎる応答を渡すと、決めた所で終わる。使った分だけ払う相手がいれば、その中の 1 つは、費用の上限で送らなくなる | [`design.failure-handling`](guidelines/design.failure-handling.md#期限と上限) |
+| F1 `external` | 期限 (1 回と全体)、回数、費用に上限があるか | test: 応答しない相手を渡すと、決めた所で終わる。使った分だけ払う相手がいれば、その中の 1 つは、費用の上限で送らなくなる | [`design.failure-handling`](guidelines/design.failure-handling.md#期限と上限) |
 | F2 `external` | 外の相手に届く、取り消せない操作 (送信、支払い、外の service にある物の削除) は、2 回届くのと届かないのと、どちらを許すかを決めたか。product が data を置く所 (DB、file、借りた bucket など) の中だけで終わる削除は数えない | 記録: 操作ごとに、決めた 1 行。test: 2 回呼ぶと、決めたとおりになる | [`design.failure-handling`](guidelines/design.failure-handling.md#二重と取りこぼし) |
 | G1 `ui` | 主な作業を、keyboard だけ、文字 200%、読み上げで終えられるか | 記録: 試した版と、作業ごとに、3 通りとも最後まで終えた結果 | [`product.experience`](guidelines/product.experience.md#誰でも使えること) |
 | G2 `ui` | 進行中、空、失敗、古い、が見分けられ、消した後に戻せるか | test: 4 つの状態で、出る文が違う。消した後に戻すと、元の状態になる | [`product.experience`](guidelines/product.experience.md#使う人の体験) |
@@ -153,7 +153,7 @@ data, external
 | A5 | はい | 2027-01-12 に 1 つ前の `v1.3.0` へ戻した。5 分 (#11 のコメント) |
 | A7 | 手元の記録 | |
 | B1 | まだ | 2027-01-10 に戻し、table ごとの件数と中身は一致した。かかった時間を測っていない |
-| F1 | はい | 相手は 2 つ。期限、回数、大きさの上限は、天気の API が `weather.py`、mail の service が `mail.py`。test は `test_mail.py` で、mail を見た。使った分だけ払う相手は無い |
+| F1 | はい | 相手は 2 つ。期限 (1 回と全体) と回数の上限は、天気の API が `weather.py`、mail の service が `mail.py`。test は `test_mail.py` で、mail を見た。使った分だけ払う相手は無い |
 
 ## 決めたこと (技術の選定は `.github/engineering-catalog.yaml`)
 | 決めたこと | 理由 | 捨てた案 |
